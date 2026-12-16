@@ -1,0 +1,243 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Cefiro.Desktop.ViewModels"
+             xmlns:c="using:Cefiro.Desktop.Controls"
+             xmlns:inf="using:Cefiro.Desktop.Infrastructure"
+             x:Class="Cefiro.Desktop.Views.LightingView"
+             x:DataType="vm:LightingViewModel">
+  <StackPanel Spacing="20">
+    <Grid ColumnDefinitions="*,Auto">
+      <StackPanel Spacing="4">
+        <TextBlock Classes="title" Text="Iluminación" />
+        <TextBlock Classes="subtitle" Text="{Binding Subtitle}" />
+      </StackPanel>
+      <Border Grid.Column="1" Classes="pill" VerticalAlignment="Center" Padding="14,6">
+        <StackPanel Orientation="Horizontal" Spacing="10">
+          <Path Classes="icon" Data="{StaticResource IconBulb}" Width="18" Height="18" />
+          <TextBlock Text="Luces" VerticalAlignment="Center" />
+          <ToggleSwitch IsChecked="{Binding Enabled}" OnContent="" OffContent="" />
+        </StackPanel>
+      </Border>
+    </Grid>
+
+    <Grid ColumnDefinitions="3*,2*" ColumnSpacing="18">
+      <!-- Dispositivos -->
+      <Border Classes="card" VerticalAlignment="Top">
+        <StackPanel Spacing="12">
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <Path Classes="icon" Data="{StaticResource IconBulb}" />
+            <TextBlock Classes="h2" Text="Tus dispositivos" />
+          </StackPanel>
+          <TextBlock Classes="label" TextWrapping="Wrap"
+                     Text="Con «Sincronizar todo» apagado, pulsa un dispositivo para darle su propio efecto." />
+          <ListBox ItemsSource="{Binding Devices}" SelectedItem="{Binding SelectedDevice}" Background="Transparent"
+                   IsEnabled="{Binding !SyncAll}">
+            <ListBox.Styles>
+              <Style Selector="ListBoxItem">
+                <Setter Property="Padding" Value="0" />
+                <Setter Property="Margin" Value="0,5" />
+                <Setter Property="CornerRadius" Value="12" />
+              </Style>
+              <Style Selector="ListBoxItem:selected /template/ ContentPresenter">
+                <Setter Property="Background" Value="#2200E5FF" />
+                <Setter Property="BorderBrush" Value="#6600E5FF" />
+                <Setter Property="BorderThickness" Value="1" />
+              </Style>
+              <Style Selector="ListBoxItem:disabled /template/ ContentPresenter">
+                <Setter Property="Opacity" Value="1" />
+              </Style>
+            </ListBox.Styles>
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="vm:LightDeviceViewModel">
+                <Border Classes="row">
+                  <StackPanel Spacing="8">
+                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                      <Path Classes="icon" Data="{StaticResource IconChip}" VerticalAlignment="Center" />
+                      <StackPanel Grid.Column="1">
+                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Classes="small" Text="{Binding Detail}" />
+                      </StackPanel>
+                      <Border Grid.Column="2" Classes="pill" Padding="10,2" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding EffectText}" FontSize="12" />
+                      </Border>
+                    </Grid>
+                    <c:LedStrip Colors="{Binding Colors}" Height="18" HorizontalAlignment="Left" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <Path Classes="icon" Data="{StaticResource IconChip}" Width="14" Height="14" Stroke="{Binding SaveBrush}" />
+                      <TextBlock Text="{Binding SaveText}" FontSize="12" Foreground="{Binding SaveBrush}" TextWrapping="Wrap" />
+                    </StackPanel>
+                  </StackPanel>
+                </Border>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </StackPanel>
+      </Border>
+
+      <StackPanel Grid.Column="1" Spacing="18">
+        <!-- Guardar en la placa -->
+        <Border Classes="card" BorderBrush="#5500E5FF">
+          <StackPanel Spacing="12">
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+              <Path Classes="icon" Data="{StaticResource IconChip}" VerticalAlignment="Center" />
+              <StackPanel Grid.Column="1">
+                <TextBlock Classes="h2" Text="Guardar en la placa" />
+                <TextBlock Classes="small" Text="Igual en la BIOS, al arrancar, en Windows y en Linux" />
+              </StackPanel>
+              <ToggleSwitch Grid.Column="2" IsChecked="{Binding SaveToHardware}" OnContent="" OffContent="" VerticalAlignment="Center" />
+            </Grid>
+            <TextBlock Classes="label" TextWrapping="Wrap" Text="{Binding HardwareNote}" IsVisible="{Binding !HardwareNoteWarning}" />
+            <TextBlock TextWrapping="Wrap" Text="{Binding HardwareNote}" Foreground="#FFFFB300" FontSize="13" IsVisible="{Binding HardwareNoteWarning}" />
+            <StackPanel Orientation="Horizontal" Spacing="12">
+              <Button Classes="accent" Content="Guardar ahora en la placa" Command="{Binding SaveNowCommand}" IsEnabled="{Binding !SavingNow}" />
+            </StackPanel>
+            <TextBlock Classes="label" TextWrapping="Wrap" Text="{Binding SaveNowResult}" />
+          </StackPanel>
+        </Border>
+
+        <!-- General -->
+        <Border Classes="card">
+          <StackPanel Spacing="14">
+            <TextBlock Classes="h2" Text="General" />
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Classes="label" Text="Brillo general" />
+              <TextBlock Grid.Column="1" Classes="value" Text="{Binding Brightness, StringFormat='{}{0:0} %'}" />
+            </Grid>
+            <Slider Minimum="0" Maximum="100" Value="{Binding Brightness}" />
+            <Grid ColumnDefinitions="*,Auto">
+              <StackPanel>
+                <TextBlock Text="Sincronizar todo" />
+                <TextBlock Classes="small" Text="Un solo efecto para la placa, la líquida, los ventiladores y la RAM." TextWrapping="Wrap" />
+              </StackPanel>
+              <ToggleSwitch Grid.Column="1" IsChecked="{Binding SyncAll}" OnContent="" OffContent="" />
+            </Grid>
+          </StackPanel>
+        </Border>
+
+        <!-- Modo noche -->
+        <Border Classes="card">
+          <StackPanel Spacing="12">
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+              <Path Classes="icon" Data="{StaticResource IconMoon}" VerticalAlignment="Center" />
+              <TextBlock Grid.Column="1" Classes="h2" Text="Modo noche" VerticalAlignment="Center" />
+              <ToggleSwitch Grid.Column="2" IsChecked="{Binding NightEnabled}" OnContent="" OffContent="" />
+            </Grid>
+            <Grid ColumnDefinitions="*,*" ColumnSpacing="12" IsEnabled="{Binding NightEnabled}">
+              <StackPanel Spacing="4">
+                <TextBlock Classes="small" Text="DESDE" />
+                <TextBox Text="{Binding NightStart}" />
+              </StackPanel>
+              <StackPanel Grid.Column="1" Spacing="4">
+                <TextBlock Classes="small" Text="HASTA" />
+                <TextBox Text="{Binding NightEnd}" />
+              </StackPanel>
+            </Grid>
+            <CheckBox Content="Apagar del todo (si no, se atenúan)" IsChecked="{Binding NightTurnOff}" IsEnabled="{Binding NightEnabled}" />
+            <Grid ColumnDefinitions="*,Auto" IsEnabled="{Binding NightEnabled}">
+              <TextBlock Classes="label" Text="Brillo por la noche" />
+              <TextBlock Grid.Column="1" Classes="value" Text="{Binding NightBrightness, StringFormat='{}{0:0} %'}" />
+            </Grid>
+            <Slider Minimum="0" Maximum="100" Value="{Binding NightBrightness}" IsEnabled="{Binding NightEnabled}" />
+          </StackPanel>
+        </Border>
+      </StackPanel>
+    </Grid>
+
+    <!-- Efecto -->
+    <Border Classes="card">
+      <StackPanel Spacing="16">
+        <Grid ColumnDefinitions="*,Auto">
+          <TextBlock Classes="h2" Text="Efecto" />
+          <Border Grid.Column="1" Classes="pill">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <TextBlock Classes="label" Text="Aplicando a:" />
+              <TextBlock Text="{Binding TargetText}" Foreground="{StaticResource CefiroAccentBrush}" FontSize="13" />
+            </StackPanel>
+          </Border>
+        </Grid>
+
+        <ListBox ItemsSource="{Binding Effects}" SelectedItem="{Binding Effect}" Background="Transparent">
+          <ListBox.ItemsPanel>
+            <ItemsPanelTemplate>
+              <WrapPanel />
+            </ItemsPanelTemplate>
+          </ListBox.ItemsPanel>
+          <ListBox.Styles>
+            <Style Selector="ListBoxItem">
+              <Setter Property="Margin" Value="0,0,8,8" />
+              <Setter Property="Padding" Value="16,9" />
+              <Setter Property="CornerRadius" Value="12" />
+              <Setter Property="Background" Value="#10FFFFFF" />
+            </Style>
+            <Style Selector="ListBoxItem:selected /template/ ContentPresenter">
+              <Setter Property="Background" Value="{StaticResource CefiroAccentGradientBrush}" />
+            </Style>
+            <Style Selector="ListBoxItem:selected TextBlock">
+              <Setter Property="Foreground" Value="#FF04121A" />
+              <Setter Property="FontWeight" Value="SemiBold" />
+            </Style>
+          </ListBox.Styles>
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="vm:EffectOption">
+              <TextBlock Text="{Binding Name}" ToolTip.Tip="{Binding Hint}" />
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+        <TextBlock Classes="label" Text="{Binding Effect.Hint, FallbackValue=''}" />
+
+        <Grid ColumnDefinitions="*,*" ColumnSpacing="24">
+          <!-- Colores -->
+          <StackPanel Spacing="12" IsVisible="{Binding ShowColors}">
+            <TextBlock Classes="label" Text="Colores" />
+            <StackPanel Orientation="Horizontal" Spacing="12">
+              <ColorPicker Color="{Binding Color1}" IsAlphaEnabled="False" IsAlphaVisible="False" />
+              <TextBox Text="{Binding Hex}" Width="110" VerticalAlignment="Center" />
+              <CheckBox Content="Segundo color" IsChecked="{Binding UseSecondColor}" VerticalAlignment="Center" />
+              <ColorPicker Color="{Binding Color2}" IsVisible="{Binding UseSecondColor}" IsAlphaEnabled="False" IsAlphaVisible="False" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <ItemsControl ItemsSource="{Binding Favorites}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <StackPanel Orientation="Horizontal" Spacing="8" />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="x:String">
+                    <Button Width="30" Height="30" CornerRadius="15" Padding="0"
+                            Background="{Binding Converter={x:Static inf:HexToBrushConverter.Instance}}"
+                            Command="{Binding $parent[UserControl].((vm:LightingViewModel)DataContext).PickFavoriteCommand}"
+                            CommandParameter="{Binding}" ToolTip.Tip="{Binding}" />
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <Button Classes="ghost" Content="+ favorito" Command="{Binding AddFavoriteCommand}" />
+            </StackPanel>
+          </StackPanel>
+
+          <StackPanel Grid.Column="1" Spacing="12">
+            <StackPanel Spacing="6" IsVisible="{Binding ShowNative}">
+              <TextBlock Classes="label" Text="Modo del dispositivo" />
+              <ComboBox ItemsSource="{Binding NativeModes}" SelectedItem="{Binding NativeMode}" MinWidth="240" />
+            </StackPanel>
+            <StackPanel Spacing="6" IsVisible="{Binding ShowSpeed}">
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Classes="label" Text="Velocidad" />
+                <TextBlock Grid.Column="1" Classes="value" Text="{Binding SpeedText}" />
+              </Grid>
+              <Slider Minimum="0.1" Maximum="5" Value="{Binding Speed}" />
+            </StackPanel>
+            <StackPanel Spacing="6">
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Classes="label" Text="Brillo del efecto" />
+                <TextBlock Grid.Column="1" Classes="value" Text="{Binding EffectBrightness, StringFormat='{}{0:0} %'}" />
+              </Grid>
+              <Slider Minimum="0" Maximum="100" Value="{Binding EffectBrightness}" />
+            </StackPanel>
+            <TextBlock Classes="label" Text="{Binding Status}" />
+          </StackPanel>
+        </Grid>
+      </StackPanel>
+    </Border>
+  </StackPanel>
+</UserControl>

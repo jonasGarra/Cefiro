@@ -1,0 +1,105 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Cefiro.Desktop.ViewModels"
+             xmlns:c="using:Cefiro.Desktop.Controls"
+             x:Class="Cefiro.Desktop.Views.FansView"
+             x:DataType="vm:FansViewModel">
+  <StackPanel Spacing="20">
+    <Grid ColumnDefinitions="*,Auto">
+      <StackPanel Spacing="4">
+        <TextBlock Classes="title" Text="Ventiladores" />
+        <TextBlock Classes="subtitle" Text="La bomba nunca baja del 60 % y el radiador del 30 %. Si Céfiro se cierra, todo vuelve a la BIOS." />
+      </StackPanel>
+      <TextBlock Grid.Column="1" Classes="label" Text="{Binding Status}" VerticalAlignment="Bottom" />
+    </Grid>
+
+    <Border Classes="banner" IsVisible="{Binding Emergency}" Background="#33FF3D5A" BorderBrush="#88FF3D5A">
+      <TextBlock Text="Modo de emergencia: temperatura crítica, todos los ventiladores al 100 %." FontWeight="SemiBold" />
+    </Border>
+
+    <!-- Modos rápidos -->
+    <Border Classes="card">
+      <StackPanel Spacing="12">
+        <TextBlock Classes="h2" Text="Modos rápidos" />
+        <StackPanel Orientation="Horizontal" Spacing="10">
+          <Button Classes="ghost" Content="Silencioso" Command="{Binding PresetCommand}" CommandParameter="Silent" />
+          <Button Classes="accent" Content="Equilibrado" Command="{Binding PresetCommand}" CommandParameter="Balanced" />
+          <Button Classes="ghost" Content="Rendimiento" Command="{Binding PresetCommand}" CommandParameter="Performance" />
+          <Button Classes="ghost" Content="Máximo" Command="{Binding PresetCommand}" CommandParameter="Maximum" />
+          <Button Classes="ghost" Content="Todo en BIOS" Command="{Binding PresetCommand}" CommandParameter="Bios" />
+        </StackPanel>
+      </StackPanel>
+    </Border>
+
+    <Border Classes="card" IsVisible="{Binding !HasChannels}">
+      <TextBlock Classes="label" TextWrapping="Wrap" Text="{Binding EmptyText}" />
+    </Border>
+
+    <ItemsControl ItemsSource="{Binding Channels}">
+      <ItemsControl.ItemsPanel>
+        <ItemsPanelTemplate>
+          <StackPanel Spacing="14" />
+        </ItemsPanelTemplate>
+      </ItemsControl.ItemsPanel>
+      <ItemsControl.ItemTemplate>
+        <DataTemplate x:DataType="vm:FanChannelViewModel">
+          <Border Classes="card">
+            <StackPanel Spacing="14">
+              <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="16">
+                <Path Classes="icon" Data="{StaticResource IconFan}" VerticalAlignment="Center" />
+                <StackPanel Grid.Column="1" Spacing="2">
+                  <StackPanel Orientation="Horizontal" Spacing="10">
+                    <TextBox Text="{Binding Name}" MinWidth="220" FontWeight="SemiBold" Background="Transparent" BorderThickness="0" Padding="0" />
+                    <Border Classes="pill" Padding="10,2"><TextBlock Text="{Binding RoleText}" FontSize="12" /></Border>
+                  </StackPanel>
+                  <TextBlock Classes="small" Text="{Binding Header}" />
+                </StackPanel>
+                <StackPanel Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center">
+                  <TextBlock Classes="value" Text="{Binding RpmText}" FontSize="18" />
+                  <TextBlock Classes="small" HorizontalAlignment="Right" Text="{Binding OutputText}" />
+                </StackPanel>
+                <Border Grid.Column="3" Classes="pill" Padding="4" VerticalAlignment="Center">
+                  <StackPanel Orientation="Horizontal" Spacing="2">
+                    <RadioButton Classes="segment" Content="BIOS" IsChecked="{Binding IsBios}" />
+                    <RadioButton Classes="segment" Content="Fijo" IsChecked="{Binding IsFixed}" />
+                    <RadioButton Classes="segment" Content="Curva" IsChecked="{Binding IsCurve}" />
+                  </StackPanel>
+                </Border>
+              </Grid>
+
+              <ProgressBar Value="{Binding OutputPercent}" Maximum="100" />
+              <TextBlock Classes="label" Text="{Binding Note}" IsVisible="{Binding Note, Converter={x:Static ObjectConverters.IsNotNull}}" TextWrapping="Wrap" />
+
+              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14" IsVisible="{Binding IsFixed}">
+                <TextBlock Classes="label" Text="Velocidad fija" VerticalAlignment="Center" />
+                <Slider Grid.Column="1" Minimum="0" Maximum="100" Value="{Binding FixedPercent}" TickFrequency="5" IsSnapToTickEnabled="True" />
+                <TextBlock Grid.Column="2" Classes="value" Text="{Binding FixedPercent, StringFormat='{}{0:0} %'}" VerticalAlignment="Center" MinWidth="50" />
+              </Grid>
+
+              <StackPanel Spacing="10" IsVisible="{Binding IsCurve}">
+                <Grid ColumnDefinitions="Auto,240,*,Auto" ColumnSpacing="14">
+                  <TextBlock Classes="label" Text="Sigue la temperatura de" VerticalAlignment="Center" />
+                  <ComboBox Grid.Column="1" ItemsSource="{Binding Sources}" SelectedItem="{Binding Source}" HorizontalAlignment="Stretch">
+                    <ComboBox.ItemTemplate>
+                      <DataTemplate x:DataType="vm:SourceOption">
+                        <TextBlock Text="{Binding Name}" />
+                      </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                  </ComboBox>
+                  <TextBlock Grid.Column="2" Classes="small" Text="{Binding FloorText}" VerticalAlignment="Center" />
+                  <Button Grid.Column="3" Classes="ghost" Content="{Binding Expanded, Converter={x:Static vm:Converters.ExpandText}}" Command="{Binding ToggleExpandedCommand}" />
+                </Grid>
+                <Border Classes="row" IsVisible="{Binding Expanded}" Padding="8">
+                  <StackPanel Spacing="6">
+                    <c:FanCurveEditor Height="260" Points="{Binding Curve}" CurrentTemperature="{Binding SourceTemperature}" FloorPercent="{Binding Floor}" />
+                    <TextBlock Classes="small" Text="Arrastra los puntos · doble clic para añadir uno · clic derecho para quitarlo. La zona roja es el mínimo de seguridad." />
+                  </StackPanel>
+                </Border>
+              </StackPanel>
+            </StackPanel>
+          </Border>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+  </StackPanel>
+</UserControl>

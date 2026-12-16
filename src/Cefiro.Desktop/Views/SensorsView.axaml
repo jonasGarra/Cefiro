@@ -1,0 +1,38 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Cefiro.Desktop.ViewModels"
+             x:Class="Cefiro.Desktop.Views.SensorsView"
+             x:DataType="vm:SensorsViewModel">
+  <StackPanel Spacing="20">
+    <StackPanel Spacing="4">
+      <TextBlock Classes="title" Text="Sensores" />
+      <TextBlock Classes="subtitle" Text="{Binding Subtitle}" />
+    </StackPanel>
+    <ItemsControl ItemsSource="{Binding Groups}">
+      <ItemsControl.ItemsPanel>
+        <ItemsPanelTemplate>
+          <UniformGrid Columns="2" />
+        </ItemsPanelTemplate>
+      </ItemsControl.ItemsPanel>
+      <ItemsControl.ItemTemplate>
+        <DataTemplate x:DataType="vm:SensorGroupViewModel">
+          <Border Classes="card" Margin="0,0,16,16" VerticalAlignment="Top">
+            <StackPanel Spacing="10">
+              <TextBlock Classes="h2" Text="{Binding Device}" TextTrimming="CharacterEllipsis" />
+              <ItemsControl ItemsSource="{Binding Rows}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:SensorRowViewModel">
+                    <Grid ColumnDefinitions="*,Auto" Margin="0,3">
+                      <TextBlock Classes="label" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                      <TextBlock Grid.Column="1" Classes="value" Text="{Binding Value}" />
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+  </StackPanel>
+</UserControl>

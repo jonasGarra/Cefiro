@@ -2,10 +2,12 @@
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net10.0-windows</TargetFramework>
+    <!-- Un único ejecutable para Windows (servicio de Windows + LibreHardwareMonitor) y Linux (systemd + hwmon/NVML).
+         El sistema se elige al arrancar; cada integración no hace nada en el otro sistema. -->
+    <TargetFramework>net10.0</TargetFramework>
     <RootNamespace>Cefiro.Service</RootNamespace>
     <AssemblyName>Cefiro.Service</AssemblyName>
-    <Description>Servicio de Windows de Céfiro: controla el hardware aunque la ventana esté cerrada.</Description>
+    <Description>Servicio de Céfiro (servicio de Windows o unidad de systemd): controla el hardware aunque la ventana esté cerrada.</Description>
     <ServerGarbageCollection>false</ServerGarbageCollection>
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
     <TieredPGO>true</TieredPGO>
@@ -15,6 +17,7 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.Hosting" />
     <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.Systemd" />
     <PackageReference Include="Serilog" />
     <PackageReference Include="Serilog.Extensions.Hosting" />
     <PackageReference Include="Serilog.Sinks.File" />
@@ -23,6 +26,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Cefiro.Core\Cefiro.Core.csproj" />
     <ProjectReference Include="..\Cefiro.Hardware\Cefiro.Hardware.csproj" />
+    <ProjectReference Include="..\Cefiro.Hardware.Linux\Cefiro.Hardware.Linux.csproj" />
     <ProjectReference Include="..\Cefiro.Demo\Cefiro.Demo.csproj" />
   </ItemGroup>
 

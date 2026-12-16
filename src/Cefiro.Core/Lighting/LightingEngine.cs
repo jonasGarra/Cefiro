@@ -1,17 +1,34 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Text;
+using System.Text.Json;
+using Cefiro.Ipc;
 using Cefiro.Ipc.Contracts;
 using Microsoft.Extensions.Logging;
 
 namespace Cefiro.Core.Lighting;
+
+/// <summary>De dónde viene un cambio de configuración (decide si se guarda en la memoria de los dispositivos).</summary>
+public enum LightingChange
+{
+    /// <summary>La configuración guardada al arrancar el servicio: no se escribe nada en los dispositivos.</summary>
+    Startup,
+
+    /// <summary>Un cambio tuyo (interfaz, consola o perfil elegido a mano): con «Guardar en la placa» se escribe en su memoria.</summary>
+    User,
+
+    /// <summary>Un cambio pasajero (perfil automático al abrir un programa y su vuelta atrás): se ve, pero no se guarda.</summary>
+    Temporary,
+}
 
 /// <summary>
 /// Motor de iluminación. Bucle propio (asíncrono) que:
 ///  - mantiene la conexión con el backend (OpenRGB) y se reconecta solo;
 ///  - ajusta el tamaño de los cabezales ARGB;
 ///  - pinta los efectos y solo envía lo que cambia (los efectos estáticos no gastan CPU);
-///  - respeta un máximo de fotogramas por dispositivo y no satura los lentos (RAM).
+///  - respeta un máximo de fotogramas por dispositivo y no satura los lentos (RAM);
+///  - con «Guardar en la placa», usa los modos propios de cada dispositivo y escribe en su memoria cada
+///    cambio tuyo, para que se vea igual en la BIOS, al arrancar y en cualquier sistema (ver <see cref="HardwareLightingPlanner"/>).
 /// Todo acceso al backend ocurre en este bucle.
 /// </summary>
 public sealed class LightingEngine : IAsyncDisposable
@@ -42,6 +59,16 @@ public sealed class LightingEngine : IAsyncDisposable
     private Task? _loop;
     private DateTime _lastConnectError = DateTime.MinValue;
 
+    // Guardar en la placa
+    private readonly ConcurrentQueue<TaskCompletionSource<IReadOnlyList<HardwareSaveResultDto>>> _saveWaiters = new();
+    private volatile LightingSettingsDto? _persistedSettings;
+    private volatile IReadOnlyList<HardwareSaveResultDto> _hardwareResults = [];
+    private volatile bool _startupPhase = true;
+    private long _saveDueMs = long.MaxValue;
+
+    /// <summary>Despierta el bucle en cuanto hay un cambio (si no, con efectos fijos dormiría hasta 1 s).</summary>
+    private readonly SemaphoreSlim _wake = new(0, 1);
+
     public LightingEngine(ILightingBackend backend, ILogger logger, Func<string, float?> readSensor, Func<string?> defaultTemperatureSensor)
     {
         _backend = backend;
@@ -62,6 +89,29 @@ public sealed class LightingEngine : IAsyncDisposable
     /// <summary>Tras cambiar el tamaño de una zona (para que el núcleo lo guarde).</summary>
     public event Action<ZoneSizeDto>? ZoneResized;
 
+    /// <summary>Se ha escrito una configuración en la memoria de los dispositivos (para que el núcleo la recuerde).</summary>
+    public event Action<LightingSettingsDto, IReadOnlyList<HardwareSaveResultDto>>? HardwareSaved;
+
+    /// <summary>Espera desde tu último cambio hasta escribir en la memoria (para no gastar la memoria flash con cada clic).</summary>
+    public TimeSpan SaveDelay { get; set; } = TimeSpan.FromSeconds(2);
+
+    /// <summary>Último guardado en cada dispositivo.</summary>
+    public IReadOnlyList<HardwareSaveResultDto> HardwareResults => _hardwareResults;
+
+    /// <summary>¿Hay un cambio esperando a escribirse en la memoria?</summary>
+    public bool SavePending => Interlocked.Read(ref _saveDueMs) != long.MaxValue;
+
+    /// <summary>
+    /// Lo último que este sistema escribió en la memoria de los dispositivos (se carga al arrancar). Sirve para
+    /// no volver a escribirlo y para devolver los dispositivos a ello al cerrar Céfiro.
+    /// </summary>
+    public void SetPersistedSettings(LightingSettingsDto? settings, IReadOnlyList<HardwareSaveResultDto>? results = null)
+    {
+        _persistedSettings = settings;
+        if (results is not null)
+            _hardwareResults = results;
+    }
+
     public void Start()
     {
         if (_loop is not null)
@@ -71,10 +121,76 @@ public sealed class LightingEngine : IAsyncDisposable
         _loop = Task.Run(() => RunAsync(_cts.Token));
     }
 
-    public void Configure(LightingSettingsDto settings)
+    public void Configure(LightingSettingsDto settings, LightingChange change = LightingChange.User)
     {
         _settings = settings;
         _settingsDirty = true;
+
+        if (change != LightingChange.Startup)
+        {
+            _startupPhase = false;
+        }
+        else if (settings.SaveToHardware && (_persistedSettings is not { } persisted || !SameLook(settings, persisted)))
+        {
+            // Lo último que se configuró aquí no llegó a guardarse (o nunca se ha guardado): se guarda ahora.
+            _startupPhase = false;
+            ScheduleSave();
+        }
+
+        if (change == LightingChange.User && settings.SaveToHardware)
+            ScheduleSave();
+
+        Wake();
+    }
+
+    private void Wake()
+    {
+        try
+        {
+            if (_wake.CurrentCount == 0)
+                _wake.Release();
+        }
+        catch (SemaphoreFullException)
+        {
+            // Ya estaba despierto.
+        }
+        catch (ObjectDisposedException)
+        {
+            // Motor cerrado.
+        }
+    }
+
+    private void Enqueue(Func<CancellationToken, Task> action)
+    {
+        _actions.Enqueue(action);
+        Wake();
+    }
+
+    /// <summary>
+    /// Escribe ya en la memoria de cada dispositivo lo que se ve ahora (aunque «Guardar en la placa» esté
+    /// apagado) y devuelve el resultado de cada uno.
+    /// </summary>
+    public Task<IReadOnlyList<HardwareSaveResultDto>> SaveToHardwareNowAsync()
+    {
+        var tcs = new TaskCompletionSource<IReadOnlyList<HardwareSaveResultDto>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _saveWaiters.Enqueue(tcs);
+        Enqueue(async ct =>
+        {
+            Interlocked.Exchange(ref _saveDueMs, long.MaxValue);
+            await SaveAllAsync(_settings, ct).ConfigureAwait(false);
+        });
+        return tcs.Task;
+    }
+
+    private void ScheduleSave() =>
+        Interlocked.Exchange(ref _saveDueMs, _clock.ElapsedMilliseconds + (long)SaveDelay.TotalMilliseconds);
+
+    /// <summary>¿Las dos configuraciones se ven igual en los dispositivos? (sin contar favoritos, tamaños ni modo noche)</summary>
+    internal static bool SameLook(LightingSettingsDto a, LightingSettingsDto b)
+    {
+        static string Key(LightingSettingsDto s) => JsonSerializer.Serialize(
+            s with { Favorites = [], ZoneSizes = [], Night = new NightModeDto(), Fps = 30 }, CefiroJson.Options);
+        return Key(a) == Key(b);
     }
 
     public void PushAudio(AudioSpectrumDto spectrum)
@@ -88,7 +204,7 @@ public sealed class LightingEngine : IAsyncDisposable
     /// Si el servidor no responde a la redetección, al menos se rehace la lista y se reenvía el estado.
     /// </summary>
     public void RequestRescan(string reason) =>
-        _actions.Enqueue(async ct =>
+        Enqueue(async ct =>
         {
             _logger.LogInformation("Volviendo a detectar los dispositivos RGB ({Reason})", reason);
             try
@@ -104,7 +220,7 @@ public sealed class LightingEngine : IAsyncDisposable
         });
 
     public void Identify(IdentifyRequest request) =>
-        _actions.Enqueue(_ =>
+        Enqueue(_ =>
         {
             _identify = (request, _clock.Elapsed.TotalSeconds + Math.Clamp(request.DurationMs, 500, 15000) / 1000.0);
             return Task.CompletedTask;
@@ -114,7 +230,7 @@ public sealed class LightingEngine : IAsyncDisposable
     public Task ResizeZoneAsync(ResizeZoneRequest request)
     {
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        _actions.Enqueue(async ct =>
+        Enqueue(async ct =>
         {
             try
             {
@@ -148,13 +264,28 @@ public sealed class LightingEngine : IAsyncDisposable
         _devices.Select(ToDto).ToList(),
         _settings,
         _nightActive,
-        _lastError);
+        _lastError,
+        HardwareStatus());
 
     public static LightingDeviceDto ToDto(LightDevice d) => new(
         d.Key, d.Name, d.Vendor, d.Kind, d.Location, d.LedCount,
         d.Zones.Select(z => new LightingZoneDto(z.Index, z.Name, z.Type, z.LedCount, z.MinLeds, z.MaxLeds, z.Resizable, z.StartLed)).ToList(),
         d.NativeModes,
-        d.LedNames);
+        d.LedNames,
+        d.CanSaveToHardware);
+
+    private IReadOnlyList<HardwareSaveResultDto> HardwareStatus()
+    {
+        if (!SavePending)
+            return _hardwareResults;
+
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        return _devices
+            .Where(d => d.CanSaveToHardware)
+            .Select(d => new HardwareSaveResultDto(d.Key, d.Name, HardwareSaveStatus.Pending, null,
+                "Esperando a que termines de hacer cambios para guardarlos…", true, null, now))
+            .ToList();
+    }
 
     private async Task RunAsync(CancellationToken cancellationToken)
     {
@@ -188,6 +319,11 @@ public sealed class LightingEngine : IAsyncDisposable
                 if (_devicesDirty)
                     await RefreshDevicesAsync(cancellationToken).ConfigureAwait(false);
 
+                // Guardar en la memoria de los dispositivos cuando hayas dejado de tocar.
+                var due = Interlocked.Read(ref _saveDueMs);
+                if (_clock.ElapsedMilliseconds >= due && Interlocked.CompareExchange(ref _saveDueMs, long.MaxValue, due) == due)
+                    await SaveAllAsync(_settings, cancellationToken).ConfigureAwait(false);
+
                 if (now - lastNightCheck >= 1)
                 {
                     lastNightCheck = now;
@@ -196,6 +332,7 @@ public sealed class LightingEngine : IAsyncDisposable
                     {
                         _nightActive = night;
                         _settingsDirty = true;
+                        _startupPhase = false; // el modo noche cambia lo que se ve: hay que tocar los dispositivos
                         _logger.LogInformation("Modo noche {State}", night ? "activado" : "desactivado");
                     }
                 }
@@ -208,7 +345,10 @@ public sealed class LightingEngine : IAsyncDisposable
                     PublishPreview();
                 }
 
-                await Task.Delay(TimeSpan.FromSeconds(delay), cancellationToken).ConfigureAwait(false);
+                var dueMs = Interlocked.Read(ref _saveDueMs);
+                if (dueMs != long.MaxValue)
+                    delay = Math.Min(delay, Math.Max(0.01, (dueMs - _clock.ElapsedMilliseconds) / 1000.0));
+                await _wake.WaitAsync(TimeSpan.FromSeconds(delay), cancellationToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -291,6 +431,7 @@ public sealed class LightingEngine : IAsyncDisposable
             // por defecto: se vuelve a aplicar el modo y se reenvían los colores.
             st.Direct = false;
             st.NativeSignature = null;
+            st.HardwareSignature = null;
             st.LastSent = null;
             st.RetryAfter = 0;
         }
@@ -328,6 +469,12 @@ public sealed class LightingEngine : IAsyncDisposable
         var anySlow = false;
         var fps = Math.Clamp(settings.Fps, 5, 60);
 
+        if (!_startupPhase)
+        {
+            foreach (var st in _states.Values)
+                st.Untouched = false;
+        }
+
         foreach (var device in _devices)
         {
             var plan = Plan(device, settings);
@@ -348,6 +495,7 @@ public sealed class LightingEngine : IAsyncDisposable
                 // Un dispositivo que falla no debe bloquear a los demás: se reintenta en unos segundos.
                 state.Direct = false;
                 state.NativeSignature = null;
+                state.HardwareSignature = null;
                 state.RetryAfter = now + 5;
                 if (now - state.LastErrorLog > 60)
                 {
@@ -368,6 +516,35 @@ public sealed class LightingEngine : IAsyncDisposable
         (IdentifyRequest Request, double Until)? identify, double now, bool nightOff, double nightFactor, int fps,
         bool forceResend, CancellationToken cancellationToken)
     {
+        var identifying = identify?.Request.DeviceKey == device.Key;
+
+        // Guardar en la placa: lo que el dispositivo sabe hacer solo, lo hace él (exactamente como se verá sin Céfiro).
+        if (settings.SaveToHardware && !identifying)
+        {
+            var hardware = PlanFor(device, state, settings, nightOff ? 0 : nightFactor);
+            if (hardware is { Exact: true })
+            {
+                // Al arrancar no se pisa lo que el dispositivo tiene guardado (puede venir de otro sistema).
+                if (!state.Untouched && state.HardwareSignature != hardware.Signature)
+                {
+                    await _backend.ApplyHardwareModeAsync(device, hardware, save: false, cancellationToken).ConfigureAwait(false);
+                    state.HardwareSignature = hardware.Signature;
+                    state.Direct = false;
+                    state.NativeSignature = null;
+                }
+
+                state.LastSent = null;
+                if (!PreviewEnabled)
+                    return false;
+
+                // Vista previa para la interfaz: el efecto pintado por software, sin enviarlo.
+                FillBuffer(device, state, plan, settings, now, nightOff, nightFactor, identify: null);
+                return plan.Any(l => EffectRenderer.IsAnimated(l.Effect.Kind));
+            }
+        }
+
+        state.HardwareSignature = null;
+
         // Efecto propio del dispositivo (sin modo noche "apagar" ni identificación en curso).
         if (plan is [{ Whole: true, Effect.Kind: EffectKind.DeviceMode } nativeLayer]
             && !nightOff
@@ -405,21 +582,15 @@ public sealed class LightingEngine : IAsyncDisposable
             state.LastSent = null;
         }
 
-        var animated = identify?.Request.DeviceKey == device.Key || plan.Any(l => EffectRenderer.IsAnimated(l.Effect.Kind));
+        var animated = identifying || plan.Any(l => EffectRenderer.IsAnimated(l.Effect.Kind));
 
         var deviceFps = Math.Min(fps, device.MaxFps);
         if (animated && now < state.NextFrame && !forceResend)
             return animated;
         state.NextFrame = now + 1.0 / deviceFps;
 
-        // Los LEDs que ninguna capa cubre quedan apagados.
+        FillBuffer(device, state, plan, settings, now, nightOff, nightFactor, identify);
         var buffer = state.Buffer;
-        Array.Clear(buffer);
-        foreach (var layer in plan)
-            RenderLayer(device, layer, buffer, settings, now, nightOff ? 0 : nightFactor);
-
-        if (identify is { } ident && ident.Request.DeviceKey == device.Key)
-            Overlay(device, ident.Request, buffer, now);
 
         var changed = state.LastSent is null || !buffer.AsSpan().SequenceEqual(state.LastSent);
         if ((changed || forceResend || now - state.LastSendTime > KeepAliveSeconds) && _backend.PendingUpdates(device) < 2)
@@ -431,6 +602,156 @@ public sealed class LightingEngine : IAsyncDisposable
         }
 
         return animated;
+    }
+
+    /// <summary>Pinta el efecto en el búfer del dispositivo. Los LEDs que ninguna capa cubre quedan apagados.</summary>
+    private void FillBuffer(LightDevice device, DeviceState state, List<PlannedLayer> plan, LightingSettingsDto settings,
+        double now, bool nightOff, double nightFactor, (IdentifyRequest Request, double Until)? identify)
+    {
+        var buffer = state.Buffer;
+        Array.Clear(buffer);
+        foreach (var layer in plan)
+            RenderLayer(device, layer, buffer, settings, now, nightOff ? 0 : nightFactor);
+
+        if (identify is { } ident && ident.Request.DeviceKey == device.Key)
+            Overlay(device, ident.Request, buffer, now);
+    }
+
+    /// <summary>Plan de hardware del dispositivo (se reutiliza mientras no cambien la configuración ni el modo noche).</summary>
+    private static HardwarePlan? PlanFor(LightDevice device, DeviceState state, LightingSettingsDto settings, double nightFactor)
+    {
+        if (!ReferenceEquals(state.PlanSettings, settings) || !ReferenceEquals(state.PlanDevice, device) || state.PlanNight != nightFactor)
+        {
+            state.Plan = HardwareLightingPlanner.Plan(device, settings, nightFactor);
+            state.PlanSettings = settings;
+            state.PlanDevice = device;
+            state.PlanNight = nightFactor;
+        }
+
+        return state.Plan;
+    }
+
+    /// <summary>
+    /// Escribe la configuración en la memoria de cada dispositivo que pueda guardarla. Lo que se guarda va sin
+    /// modo noche. Al terminar, el bucle vuelve a poner lo que toca ahora (modo noche o efecto por software).
+    /// </summary>
+    private async Task<IReadOnlyList<HardwareSaveResultDto>> SaveAllAsync(LightingSettingsDto settings, CancellationToken cancellationToken)
+    {
+        var results = new List<HardwareSaveResultDto>();
+        var stamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var anySaved = false;
+
+        foreach (var device in _devices)
+        {
+            if (!device.CanSaveToHardware)
+            {
+                results.Add(new HardwareSaveResultDto(device.Key, device.Name, HardwareSaveStatus.NotSupported, null,
+                    "No tiene memoria para guardar efectos.", false, null, stamp));
+                continue;
+            }
+
+            var hardware = HardwareLightingPlanner.Plan(device, settings);
+            if (hardware is null)
+            {
+                results.Add(new HardwareSaveResultDto(device.Key, device.Name, HardwareSaveStatus.NothingToSave, null,
+                    "No tiene ningún efecto asignado: no se toca.", false, null, stamp));
+                continue;
+            }
+
+            var state = State(device);
+            try
+            {
+                var outcome = await _backend.ApplyHardwareModeAsync(device, hardware, save: true, cancellationToken).ConfigureAwait(false);
+                state.HardwareSignature = hardware.Signature;
+                state.Direct = false;
+                state.NativeSignature = null;
+                state.LastSent = null;
+                state.Untouched = false;
+
+                var status = outcome switch
+                {
+                    HardwareApplyOutcome.Saved => HardwareSaveStatus.Saved,
+                    HardwareApplyOutcome.SavedAutomatically => HardwareSaveStatus.SavedAutomatically,
+                    _ => HardwareSaveStatus.NotSupported,
+                };
+                anySaved |= status is HardwareSaveStatus.Saved or HardwareSaveStatus.SavedAutomatically;
+                results.Add(new HardwareSaveResultDto(device.Key, device.Name, status, hardware.Mode, hardware.Description, hardware.Exact, null, stamp));
+                _logger.LogInformation("Guardado en la memoria de {Device}: {What} (modo «{Mode}»)", device.Name, hardware.Description, hardware.Mode);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                state.Direct = false;
+                state.HardwareSignature = null;
+                results.Add(new HardwareSaveResultDto(device.Key, device.Name, HardwareSaveStatus.Failed, hardware.Mode, hardware.Description,
+                    hardware.Exact, ex.Message, stamp));
+                _logger.LogWarning(ex, "No se pudo guardar la iluminación en la memoria de {Device}", device.Name);
+            }
+        }
+
+        _hardwareResults = results;
+        if (anySaved)
+        {
+            _persistedSettings = settings;
+            try { HardwareSaved?.Invoke(settings, results); }
+            catch (Exception ex) { _logger.LogWarning(ex, "Error recordando lo guardado en la placa"); }
+        }
+
+        _settingsDirty = true;
+        while (_saveWaiters.TryDequeue(out var waiter))
+            waiter.TrySetResult(results);
+
+        return results;
+    }
+
+    /// <summary>
+    /// Al cerrar Céfiro: si hay un cambio sin guardar, se guarda; y los dispositivos que estaba animando
+    /// Céfiro vuelven a lo guardado en su memoria, para que lo sigan haciendo solos (reinicio, BIOS, otro sistema).
+    /// </summary>
+    private async Task HandBackAsync()
+    {
+        if (!_backend.IsConnected)
+            return;
+
+        var settings = _settings;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        try
+        {
+            if (SavePending)
+            {
+                Interlocked.Exchange(ref _saveDueMs, long.MaxValue);
+                await SaveAllAsync(settings, timeout.Token).ConfigureAwait(false);
+                return;
+            }
+
+            if (!settings.SaveToHardware || _persistedSettings is not { } persisted)
+                return;
+
+            var handedBack = 0;
+            foreach (var device in _devices)
+            {
+                if (!_states.TryGetValue(device.Key, out var state) || state.Untouched)
+                    continue;
+
+                var hardware = HardwareLightingPlanner.Plan(device, persisted);
+                if (hardware is null || state.HardwareSignature == hardware.Signature)
+                    continue;
+
+                await _backend.ApplyHardwareModeAsync(device, hardware, save: false, timeout.Token).ConfigureAwait(false);
+                handedBack++;
+            }
+
+            if (handedBack > 0)
+                _logger.LogInformation("Al cerrar, {Count} dispositivos vuelven a lo guardado en su memoria", handedBack);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "No se pudieron devolver las luces a lo guardado en la placa al cerrar");
+        }
+        finally
+        {
+            while (_saveWaiters.TryDequeue(out var waiter))
+                waiter.TrySetCanceled();
+        }
     }
 
     /// <summary>Busca el modo propio pedido: nombre exacto, o uno que lo contenga ("Rainbow" → "Rainbow wave").</summary>
@@ -483,7 +804,7 @@ public sealed class LightingEngine : IAsyncDisposable
                 return;
 
             var span = buffer.AsSpan(start, count);
-            EffectRenderer.Render(layer.Effect.Kind == EffectKind.DeviceMode ? EffectKind.Static : layer.Effect.Kind, span, ctx);
+            EffectRenderer.Render(layer.Effect.Kind == EffectKind.DeviceMode ? SoftwareEquivalent(layer.Effect.NativeMode) : layer.Effect.Kind, span, ctx);
             if (brightness < 0.999)
             {
                 for (var i = 0; i < span.Length; i++)
@@ -592,7 +913,14 @@ public sealed class LightingEngine : IAsyncDisposable
     private DeviceState State(LightDevice device)
     {
         if (!_states.TryGetValue(device.Key, out var state))
-            _states[device.Key] = state = new DeviceState(device.LedCount);
+        {
+            _states[device.Key] = state = new DeviceState(device.LedCount)
+            {
+                // Al arrancar con «Guardar en la placa», lo que el dispositivo ya tiene guardado se respeta.
+                Untouched = _startupPhase && _settings.SaveToHardware && _persistedSettings is not null,
+            };
+        }
+
         return state;
     }
 
@@ -610,7 +938,10 @@ public sealed class LightingEngine : IAsyncDisposable
             _cts.Dispose();
         }
 
+        // El bucle ya ha parado: se puede usar el backend desde aquí.
+        await HandBackAsync().ConfigureAwait(false);
         await _backend.DisposeAsync().ConfigureAwait(false);
+        _wake.Dispose();
     }
 
     private sealed class DeviceState(int ledCount)
@@ -624,6 +955,17 @@ public sealed class LightingEngine : IAsyncDisposable
         public string? NativeSignature { get; set; }
         public double RetryAfter { get; set; }
         public double LastErrorLog { get; set; } = -1000;
+
+        /// <summary>Modo de hardware aplicado ahora mismo (huella del plan), o null si lo anima Céfiro.</summary>
+        public string? HardwareSignature { get; set; }
+
+        /// <summary>Al arrancar con «Guardar en la placa»: se deja lo que el dispositivo tiene guardado.</summary>
+        public bool Untouched { get; set; }
+
+        public HardwarePlan? Plan { get; set; }
+        public LightingSettingsDto? PlanSettings { get; set; }
+        public LightDevice? PlanDevice { get; set; }
+        public double PlanNight { get; set; } = -1;
     }
 }
 

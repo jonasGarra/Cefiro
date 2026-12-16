@@ -12,7 +12,7 @@ namespace Cefiro.Audio;
 /// Escucha lo que suena por la salida de audio predeterminada (sin micrófono) y emite el espectro
 /// unas 30 veces por segundo. Si se cambia de altavoces/auriculares, se reengancha solo.
 /// </summary>
-public sealed class AudioSpectrumCapture : IDisposable
+public sealed class AudioSpectrumCapture : IAudioSpectrumSource
 {
     private readonly object _gate = new();
     private readonly Stopwatch _clock = Stopwatch.StartNew();

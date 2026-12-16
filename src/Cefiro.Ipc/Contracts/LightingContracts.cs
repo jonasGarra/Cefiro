@@ -92,6 +92,14 @@ public sealed record LightingSettingsDto
 
     /// <summary>Fotogramas por segundo de los efectos animados.</summary>
     public int Fps { get; init; } = 30;
+
+    /// <summary>
+    /// Guardar en la placa: cada cambio se escribe en la memoria de los dispositivos (controlador RGB de la
+    /// placa, RAM), que lo repiten solos en cada arranque, en la BIOS y en cualquier sistema, aunque Céfiro no
+    /// esté. Mientras tanto se usan sus efectos propios (no gastan CPU). Música y Temperatura siguen siendo
+    /// de Céfiro: en la memoria queda su primer color.
+    /// </summary>
+    public bool SaveToHardware { get; init; }
 }
 
 public sealed record LightingZoneDto(
@@ -104,6 +112,7 @@ public sealed record LightingZoneDto(
     bool Resizable,
     int StartLed);
 
+/// <param name="CanSaveToHardware">El dispositivo puede guardar un efecto en su propia memoria.</param>
 public sealed record LightingDeviceDto(
     string Key,
     string Name,
@@ -113,8 +122,46 @@ public sealed record LightingDeviceDto(
     int LedCount,
     IReadOnlyList<LightingZoneDto> Zones,
     IReadOnlyList<string> NativeModes,
-    IReadOnlyList<string> LedNames);
+    IReadOnlyList<string> LedNames,
+    bool CanSaveToHardware = false);
 
+public enum HardwareSaveStatus
+{
+    /// <summary>Escrito en la memoria del dispositivo (la placa lo confirma con su orden de guardar).</summary>
+    Saved,
+
+    /// <summary>El dispositivo guarda solo cada cambio (p. ej. la RAM Corsair): ya está en su memoria.</summary>
+    SavedAutomatically,
+
+    /// <summary>Hay un cambio esperando a escribirse (se espera a que dejes de tocar).</summary>
+    Pending,
+
+    /// <summary>Este dispositivo no tiene memoria para efectos.</summary>
+    NotSupported,
+
+    /// <summary>Sin efecto asignado a este dispositivo: no se toca.</summary>
+    NothingToSave,
+
+    Failed,
+}
+
+/// <summary>Último guardado en la memoria de un dispositivo.</summary>
+/// <param name="Mode">Modo propio del dispositivo que ha quedado guardado ("Static", "Rainbow wave"…).</param>
+/// <param name="Description">Lo guardado, en español ("Estático #00E5FF", "Arcoíris"…).</param>
+/// <param name="Exact">El dispositivo reproduce el efecto tal cual; si no, ha quedado una aproximación.</param>
+public sealed record HardwareSaveResultDto(
+    string DeviceKey,
+    string DeviceName,
+    HardwareSaveStatus Status,
+    string? Mode,
+    string Description,
+    bool Exact,
+    string? Error,
+    long Timestamp);
+
+public sealed record SaveToHardwareResponse(IReadOnlyList<HardwareSaveResultDto> Results);
+
+/// <param name="Hardware">Último guardado en la memoria de cada dispositivo (vacío si nunca se ha guardado).</param>
 public sealed record LightingStateDto(
     bool Connected,
     string? ServerName,
@@ -122,7 +169,8 @@ public sealed record LightingStateDto(
     IReadOnlyList<LightingDeviceDto> Devices,
     LightingSettingsDto Settings,
     bool NightActive,
-    string? Error);
+    string? Error,
+    IReadOnlyList<HardwareSaveResultDto>? Hardware = null);
 
 /// <summary>Colores actuales de un dispositivo: "RRGGBB" seguidos, uno por LED (compacto para las vistas previas).</summary>
 public sealed record DeviceColorsDto(string DeviceKey, string Colors);

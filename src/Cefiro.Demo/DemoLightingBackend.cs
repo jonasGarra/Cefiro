@@ -36,16 +36,46 @@ public sealed class DemoLightingBackend : ILightingBackend
         {
             var board = Device("MSI X670E GAMING PLUS WIFI (MS-7E16) · DEMO|HID: demo", "MSI X670E GAMING PLUS WIFI (MS-7E16) · DEMO", "MSI", "Motherboard",
                 [("JRGB1", 1, 1, 1), ("JRGB2", 1, 1, 1), ("JRAINBOW1", _jrainbow1, 0, 200), ("JRAINBOW2", _jrainbow2, 0, 240)],
-                ["Static", "Breathing", "Flashing", "Rainbow wave", "Color shift", "Fire"]);
+                MsiModes);
             var ram1 = Device("Corsair Vengeance RGB DDR5|I2C: demo 0x19", "Corsair Vengeance RGB DDR5", "Corsair", "Dram",
-                [("Corsair DRAM", 10, 10, 10)], ["Color Shift", "Color Pulse", "Rainbow Wave", "Rainbow"]);
+                [("Corsair DRAM", 10, 10, 10)], CorsairModes);
             var ram2 = Device("Corsair Vengeance RGB DDR5|I2C: demo 0x1B", "Corsair Vengeance RGB DDR5", "Corsair", "Dram",
-                [("Corsair DRAM", 10, 10, 10)], ["Color Shift", "Color Pulse", "Rainbow Wave", "Rainbow"]);
+                [("Corsair DRAM", 10, 10, 10)], CorsairModes);
             return Task.FromResult<IReadOnlyList<LightDevice>>([board, ram1, ram2]);
         }
     }
 
-    private LightDevice Device(string key, string name, string vendor, string kind, (string Name, int Leds, int Min, int Max)[] zones, string[] modes)
+    // Los modos y lo que admiten son los que da OpenRGB 1.1 para tus dispositivos: la placa MSI (Mystic Light de
+    // 185 bytes) guarda con una orden explícita y la RAM Corsair guarda sola cada cambio.
+    private const LightModeCaps MsiPerLed = LightModeCaps.Brightness | LightModeCaps.Speed | LightModeCaps.PerLedColor | LightModeCaps.ManualSave;
+    private const LightModeCaps MsiRandom = LightModeCaps.Brightness | LightModeCaps.Speed | LightModeCaps.RandomColor | LightModeCaps.ManualSave;
+
+    private static readonly LightModeInfo[] MsiModes =
+    [
+        new("Static", LightModeCaps.Brightness | LightModeCaps.PerLedColor | LightModeCaps.ManualSave),
+        new("Breathing", MsiPerLed),
+        new("Flashing", MsiRandom | LightModeCaps.PerLedColor),
+        new("Meteor", MsiRandom | LightModeCaps.PerLedColor),
+        new("Color shift", MsiRandom),
+        new("Color wave", MsiRandom | LightModeCaps.PerLedColor),
+        new("Marquee", MsiPerLed),
+        new("Rainbow wave", MsiRandom),
+        new("Fire", MsiRandom),
+    ];
+
+    private const LightModeCaps CorsairEffect = LightModeCaps.Speed | LightModeCaps.ModeSpecificColor | LightModeCaps.RandomColor | LightModeCaps.Brightness | LightModeCaps.AutomaticSave;
+
+    private static readonly LightModeInfo[] CorsairModes =
+    [
+        new("Custom", LightModeCaps.PerLedColor | LightModeCaps.AutomaticSave),
+        new("Color Shift", CorsairEffect, 2, 2),
+        new("Color Pulse", CorsairEffect, 2, 2),
+        new("Rainbow Wave", LightModeCaps.Speed | LightModeCaps.AutomaticSave),
+        new("Color Wave", CorsairEffect, 2, 2),
+        new("Rainbow", LightModeCaps.Speed | LightModeCaps.AutomaticSave),
+    ];
+
+    private LightDevice Device(string key, string name, string vendor, string kind, (string Name, int Leds, int Min, int Max)[] zones, LightModeInfo[] modes)
     {
         var list = new List<LightZone>();
         var start = 0;
@@ -68,7 +98,8 @@ public sealed class DemoLightingBackend : ILightingBackend
             Location = key.Split('|')[1],
             Zones = list,
             LedCount = start,
-            NativeModes = modes,
+            NativeModes = modes.Where(m => m.Name != "Custom").Select(m => m.Name).ToList(),
+            HardwareModes = modes,
             LedNames = Enumerable.Range(1, start).Select(i => $"LED {i}").ToList(),
         };
     }
@@ -90,6 +121,53 @@ public sealed class DemoLightingBackend : ILightingBackend
         }
 
         return Task.CompletedTask;
+    }
+
+    /// <summary>Lo guardado en la «memoria» de cada dispositivo simulado (para las pruebas).</summary>
+    public IReadOnlyDictionary<string, HardwarePlan> SavedPlans
+    {
+        get
+        {
+            lock (_gate)
+                return new Dictionary<string, HardwarePlan>(_saved, StringComparer.Ordinal);
+        }
+    }
+
+    /// <summary>Veces que se ha escrito en la memoria de algún dispositivo (para las pruebas).</summary>
+    public int SaveCount { get; private set; }
+
+    /// <summary>Veces que se ha aplicado un modo de hardware sin guardarlo (para las pruebas).</summary>
+    public int HardwareApplyCount { get; private set; }
+
+    private readonly Dictionary<string, HardwarePlan> _saved = new(StringComparer.Ordinal);
+
+    public Task<HardwareApplyOutcome> ApplyHardwareModeAsync(LightDevice device, HardwarePlan plan, bool save, CancellationToken cancellationToken)
+    {
+        var mode = device.HardwareModes.FirstOrDefault(m => m.Name.Equals(plan.Mode, StringComparison.OrdinalIgnoreCase))
+                   ?? throw new ArgumentException($"El dispositivo no tiene el modo \"{plan.Mode}\".");
+
+        lock (_gate)
+        {
+            _modes[device.Key] = mode.Name;
+            if (_colors.TryGetValue(device.Key, out var buffer))
+            {
+                for (var i = 0; i < buffer.Length; i++)
+                    buffer[i] = i < plan.LedColors.Length ? plan.LedColors[i] : Rgb.Black;
+            }
+
+            if (!save)
+            {
+                HardwareApplyCount++;
+                return Task.FromResult(HardwareApplyOutcome.Applied);
+            }
+
+            if (!mode.CanSave)
+                return Task.FromResult(HardwareApplyOutcome.NotSavable);
+
+            _saved[device.Key] = plan;
+            SaveCount++;
+            return Task.FromResult(mode.Has(LightModeCaps.ManualSave) ? HardwareApplyOutcome.Saved : HardwareApplyOutcome.SavedAutomatically);
+        }
     }
 
     public ValueTask SendColorsAsync(LightDevice device, ReadOnlyMemory<Rgb> colors, CancellationToken cancellationToken)

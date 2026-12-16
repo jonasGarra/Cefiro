@@ -1,0 +1,62 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Cefiro.Desktop.ViewModels"
+             x:Class="Cefiro.Desktop.Views.ProfilesView"
+             x:DataType="vm:ProfilesViewModel">
+  <StackPanel Spacing="20">
+    <StackPanel Spacing="4">
+      <TextBlock Classes="title" Text="Perfiles" />
+      <TextBlock Classes="subtitle" Text="Ventiladores y luces guardados juntos. Se activan a mano o al abrir un programa (y al cerrarlo vuelve lo que tenías)." TextWrapping="Wrap" />
+    </StackPanel>
+
+    <Border Classes="card">
+      <StackPanel Spacing="12">
+        <TextBlock Classes="h2" Text="Nuevo perfil con lo de ahora" />
+        <Grid ColumnDefinitions="*,*,Auto" ColumnSpacing="12">
+          <TextBox Watermark="Nombre (p. ej. Juegos)" Text="{Binding NewName}" />
+          <TextBox Grid.Column="1" Watermark="Programas que lo activan (p. ej. cs2, Cyberpunk2077.exe)" Text="{Binding NewPrograms}" />
+          <Button Grid.Column="2" Classes="accent" Content="Guardar perfil" Command="{Binding CreateCommand}" />
+        </Grid>
+        <Grid ColumnDefinitions="*,Auto">
+          <StackPanel>
+            <TextBlock Text="Cambiar de perfil al abrir los programas asociados" />
+            <TextBlock Classes="small" Text="En Linux valen los nombres de los programas y los .exe de los juegos de Steam/Proton." />
+          </StackPanel>
+          <ToggleSwitch Grid.Column="1" IsChecked="{Binding AutoSwitch}" OnContent="" OffContent="" />
+        </Grid>
+        <TextBlock Classes="label" Text="{Binding Status}" />
+      </StackPanel>
+    </Border>
+
+    <TextBlock Classes="label" Text="Todavía no tienes perfiles." IsVisible="{Binding !HasProfiles}" />
+    <ItemsControl ItemsSource="{Binding Profiles}">
+      <ItemsControl.ItemsPanel>
+        <ItemsPanelTemplate>
+          <StackPanel Spacing="10" />
+        </ItemsPanelTemplate>
+      </ItemsControl.ItemsPanel>
+      <ItemsControl.ItemTemplate>
+        <DataTemplate x:DataType="vm:ProfileItemViewModel">
+          <Border Classes="card" Padding="20,14">
+            <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="14">
+              <Path Classes="icon" Data="{StaticResource IconLayers}" VerticalAlignment="Center" />
+              <StackPanel Grid.Column="1">
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                  <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="15" />
+                  <Border Classes="pill" Padding="8,1" IsVisible="{Binding IsActive}" Background="#2200E676" BorderBrush="#6600E676">
+                    <TextBlock Text="activo" FontSize="12" Foreground="#FF00E676" />
+                  </Border>
+                </StackPanel>
+                <TextBlock Classes="small" Text="{Binding Detail}" TextWrapping="Wrap" />
+              </StackPanel>
+              <Button Grid.Column="2" Classes="ghost" Content="Activar"
+                      Command="{Binding $parent[UserControl].((vm:ProfilesViewModel)DataContext).ActivateCommand}" CommandParameter="{Binding}" />
+              <Button Grid.Column="3" Classes="ghost" Content="Borrar"
+                      Command="{Binding $parent[UserControl].((vm:ProfilesViewModel)DataContext).DeleteCommand}" CommandParameter="{Binding}" />
+            </Grid>
+          </Border>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+  </StackPanel>
+</UserControl>

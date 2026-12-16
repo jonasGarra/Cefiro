@@ -36,6 +36,8 @@ public sealed partial class CefiroSession : ObservableObject, IAsyncDisposable
         {
             if (e.Name == Events.Lighting && CefiroJson.FromElement<LightingFrameDto>(e.Payload) is { } frame)
                 Post(() => { LightingFrame = frame; LightingFrameUpdated?.Invoke(); });
+            else if (e.Name == Events.LightingState && CefiroJson.FromElement<LightingStateDto>(e.Payload) is { } state)
+                Post(() => { Lighting = state; LightingChanged?.Invoke(); });
             else if (e.Name == Events.Profiles && CefiroJson.FromElement<ProfilesStateDto>(e.Payload) is { } profiles)
                 Post(() => OnProfiles(profiles));
         };

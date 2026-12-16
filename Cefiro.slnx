@@ -4,7 +4,9 @@
     <Project Path="src/Cefiro.Audio/Cefiro.Audio.csproj" />
     <Project Path="src/Cefiro.Core/Cefiro.Core.csproj" />
     <Project Path="src/Cefiro.Demo/Cefiro.Demo.csproj" />
+    <Project Path="src/Cefiro.Desktop/Cefiro.Desktop.csproj" />
     <Project Path="src/Cefiro.Hardware/Cefiro.Hardware.csproj" />
+    <Project Path="src/Cefiro.Hardware.Linux/Cefiro.Hardware.Linux.csproj" />
     <Project Path="src/Cefiro.Ipc/Cefiro.Ipc.csproj" />
     <Project Path="src/Cefiro.OpenRgb/Cefiro.OpenRgb.csproj" />
     <Project Path="src/Cefiro.Service/Cefiro.Service.csproj" />
