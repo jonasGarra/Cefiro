@@ -55,6 +55,10 @@ public sealed record KeySensorsDto
     public string? ChipsetTemperature { get; init; }
 }
 
+/// <param name="IsAdministrator">Administrador en Windows; root en Linux.</param>
+/// <param name="PawnIoInstalled">Driver de acceso a la placa presente: PawnIO en Windows; nct6687 (u otro hwmon) en Linux.</param>
+/// <param name="Platform">"Windows" o "Linux".</param>
+/// <param name="BoardDriver">Nombre del driver de la placa ("PawnIO", "nct6687"…), si se conoce.</param>
 public sealed record BackendInfoDto(
     string Name,
     bool IsAdministrator,
@@ -63,7 +67,9 @@ public sealed record BackendInfoDto(
     string? SuperIoChip,
     string? Cpu,
     string? Gpu,
-    IReadOnlyList<string> Warnings);
+    IReadOnlyList<string> Warnings,
+    string Platform = "Windows",
+    string? BoardDriver = null);
 
 /// <summary>Todo lo que la interfaz necesita saber del hardware. Cambia de versión si cambia la lista.</summary>
 public sealed record CatalogDto(

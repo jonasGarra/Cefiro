@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>Cefiro.Desktop</RootNamespace>
+    <!-- En Linux el ejecutable se llama "Cefiro" (como la interfaz de Windows). -->
+    <AssemblyName>Cefiro</AssemblyName>
+    <Description>Céfiro: interfaz para Linux (Avalonia). Habla con el servicio igual que la de Windows.</Description>
+    <ApplicationIcon>Assets\cefiro.ico</ApplicationIcon>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <TieredPGO>true</TieredPGO>
+    <BuiltInComInteropSupport>false</BuiltInComInteropSupport>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <AvaloniaResource Include="Assets\**" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" />
+    <PackageReference Include="Avalonia.Desktop" />
+    <PackageReference Include="Avalonia.Themes.Fluent" />
+    <PackageReference Include="Avalonia.Fonts.Inter" />
+    <PackageReference Include="Avalonia.Controls.ColorPicker" />
+    <PackageReference Include="Avalonia.Headless" />
+    <PackageReference Include="CommunityToolkit.Mvvm" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Cefiro.Ipc\Cefiro.Ipc.csproj" />
+    <ProjectReference Include="..\Cefiro.Core\Cefiro.Core.csproj" />
+    <ProjectReference Include="..\Cefiro.Demo\Cefiro.Demo.csproj" />
+    <ProjectReference Include="..\Cefiro.Audio\Cefiro.Audio.csproj" />
+  </ItemGroup>
+
+</Project>

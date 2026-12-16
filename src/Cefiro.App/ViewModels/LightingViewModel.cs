@@ -266,6 +266,11 @@ public sealed partial class LightingViewModel : ObservableObject, IDisposable
 
     // ---- Modo noche ----
     [ObservableProperty] public partial bool NightEnabled { get; set; }
+
+    /// <summary>Guardar en la placa: cada cambio queda en la memoria de los dispositivos (igual en cualquier sistema).</summary>
+    [ObservableProperty] public partial bool SaveToHardware { get; set; }
+    [ObservableProperty] public partial string HardwareText { get; set; } = "";
+    [ObservableProperty] public partial bool SavingToHardware { get; set; }
     [ObservableProperty] public partial string NightStart { get; set; } = "23:30";
     [ObservableProperty] public partial string NightEnd { get; set; } = "07:30";
     [ObservableProperty] public partial bool NightTurnOff { get; set; }
@@ -369,6 +374,8 @@ public sealed partial class LightingViewModel : ObservableObject, IDisposable
             Brightness = _settings.Brightness;
             SpeedMultiplier = _settings.SpeedMultiplier;
             SyncAll = _settings.SyncAll;
+            SaveToHardware = _settings.SaveToHardware;
+            HardwareText = HardwareSummary(state.Hardware);
 
             Favorites.Clear();
             foreach (var hex in _settings.Favorites)
@@ -899,6 +906,60 @@ public sealed partial class LightingViewModel : ObservableObject, IDisposable
         RefreshTiles();
         ScheduleSave();
         UpdateAudio();
+    }
+
+    // ------------------------------------------------------------------ guardar en la placa
+
+    partial void OnSaveToHardwareChanged(bool value) => GlobalEdited(s => s with { SaveToHardware = value });
+
+    /// <summary>Escribe ya lo que se ve en la memoria de la placa y la RAM (aunque el interruptor esté apagado).</summary>
+    [RelayCommand]
+    private async Task SaveToHardwareNow()
+    {
+        SavingToHardware = true;
+        HardwareText = "Guardando en la memoria de los dispositivos…";
+        try
+        {
+            // Primero lo que esté pendiente de enviar, para guardar exactamente lo que se ve.
+            if (_saveTimer.IsEnabled)
+            {
+                _saveTimer.Stop();
+                await SaveNowAsync();
+            }
+
+            var result = await _session.Api.CallAsync<SaveToHardwareResponse>(Methods.SaveLightingToHardware, null);
+            HardwareText = HardwareSummary(result.Results);
+        }
+        catch (Exception ex)
+        {
+            UiLog.Error("No se pudo guardar en la placa", ex);
+            HardwareText = $"No se pudo guardar: {ex.Message}";
+        }
+        finally
+        {
+            SavingToHardware = false;
+        }
+    }
+
+    private static string HardwareSummary(IReadOnlyList<HardwareSaveResultDto>? results)
+    {
+        if (results is null || results.Count == 0)
+            return "Todavía no se ha guardado nada en los dispositivos.";
+        if (results.Any(r => r.Status == HardwareSaveStatus.Pending))
+            return "Se guardará en cuanto termines de hacer cambios…";
+
+        var ok = results.Where(r => r.Status is HardwareSaveStatus.Saved or HardwareSaveStatus.SavedAutomatically).ToList();
+        var failed = results.Where(r => r.Status == HardwareSaveStatus.Failed).ToList();
+        if (ok.Count == 0 && failed.Count == 0)
+            return "Ningún dispositivo tiene memoria para efectos.";
+
+        var when = DateTimeOffset.FromUnixTimeMilliseconds(ok.Concat(failed).Max(r => r.Timestamp)).LocalDateTime;
+        var text = $"Guardado en {ok.Count} dispositivo{(ok.Count == 1 ? "" : "s")} · {when:dd/MM HH:mm}";
+        if (ok.FirstOrDefault() is { } first)
+            text += $" · {first.Description}";
+        if (failed.Count > 0)
+            text += $" · falló en {string.Join(", ", failed.Select(f => f.DeviceName))}";
+        return text;
     }
 
     private void GlobalEdited(Func<LightingSettingsDto, LightingSettingsDto> change)

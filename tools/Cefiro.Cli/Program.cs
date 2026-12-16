@@ -3,7 +3,7 @@ using System.Text;
 using Cefiro.Ipc;
 using Cefiro.Ipc.Contracts;
 
-// cefiro-cli: habla con el servicio por el mismo pipe que la interfaz.
+// cefiro-cli: habla con el servicio por el mismo canal que la interfaz (named pipe en Windows, socket Unix en Linux).
 //   cefiro-cli status
 //   cefiro-cli catalog
 //   cefiro-cli monitor [segundos]
@@ -12,7 +12,8 @@ using Cefiro.Ipc.Contracts;
 //   cefiro-cli fan <conector|id> bios|fixed <%>
 //   cefiro-cli preset silent|balanced|performance|maximum
 //   cefiro-cli calibrate <conector|id> [...]
-// Opción común: --pipe <nombre>
+//   cefiro-cli lights | light <efecto> [#color…] | guardar | placa on|off
+// Opción común: --pipe <nombre> (en Linux también la ruta del socket)
 
 Console.OutputEncoding = Encoding.UTF8;
 CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("es-ES");
@@ -27,11 +28,23 @@ await api.StartAsync();
 
 if (!await connection.WaitForConnectionAsync(TimeSpan.FromSeconds(10)))
 {
-    Console.Error.WriteLine($"No se pudo conectar con el servicio (pipe \"{pipe}\"). ¿Está arrancado?");
+    Console.Error.WriteLine(connection.LastError ?? $"No se pudo conectar con el servicio ({connection.Endpoint}). ¿Está arrancado?" +
+        (OperatingSystem.IsWindows() ? "" : " Mira «systemctl status cefiro»."));
     return 2;
 }
 
-var hello = await api.HelloAsync("cefiro-cli");
+HelloResponse hello;
+try
+{
+    hello = await api.HelloAsync("cefiro-cli");
+}
+catch (Exception ex) when (ex is InvalidOperationException or IOException or TimeoutException)
+{
+    // En Linux el servicio puede rechazar la conexión (sin sesión local ni grupo «cefiro»): se explica por qué.
+    Console.Error.WriteLine(connection.LastError ?? ex.Message);
+    return 2;
+}
+
 Console.WriteLine($"Conectado a Céfiro {hello.ServiceVersion} en {hello.MachineName}{(hello.DemoMode ? " (MODO DEMO)" : "")}");
 
 try
@@ -123,6 +136,24 @@ try
             PrintLighting(resized);
             break;
 
+        case "guardar" or "save-hardware":
+            // Escribe ya lo que se ve en la memoria de los dispositivos (la placa y la RAM lo repetirán siempre).
+            Console.WriteLine("Guardando en la memoria de los dispositivos…");
+            var saved = await api.CallAsync<SaveToHardwareResponse>(Methods.SaveLightingToHardware, null);
+            PrintHardware(saved.Results);
+            break;
+
+        case "placa" or "persist":
+            // placa on|off: «Guardar en la placa» (cada cambio queda en la memoria de los dispositivos)
+            var on = (positional.ElementAtOrDefault(1) ?? "on").ToLowerInvariant() is "on" or "si" or "sí" or "1" or "true";
+            var cur = await api.CallAsync<LightingStateDto>(Methods.GetLighting, null);
+            var applied = await api.CallAsync<LightingStateDto>(Methods.SetLighting, cur.Settings with { SaveToHardware = on });
+            Console.WriteLine(on
+                ? "Guardar en la placa: ACTIVADO. Cada cambio se escribirá en la memoria de la placa y la RAM (a los 2 s de dejar de tocar)."
+                : "Guardar en la placa: desactivado. Lo ya guardado se queda en los dispositivos.");
+            PrintLighting(applied);
+            break;
+
         case "rescan":
             await api.CallAsync(Methods.RescanLighting, null);
             Console.WriteLine("Pedido a OpenRGB que vuelva a detectar los dispositivos; en unos segundos se reenvían las luces.");
@@ -192,6 +223,24 @@ static string? GetArg(string[] args, string name)
     return i >= 0 && i + 1 < args.Length ? args[i + 1] : null;
 }
 
+static void PrintHardware(IReadOnlyList<HardwareSaveResultDto> results)
+{
+    foreach (var r in results)
+    {
+        var mark = r.Status switch
+        {
+            HardwareSaveStatus.Saved => "✔ guardado en su memoria",
+            HardwareSaveStatus.SavedAutomatically => "✔ guardado (lo guarda solo)",
+            HardwareSaveStatus.Pending => "… pendiente",
+            HardwareSaveStatus.NotSupported => "— no tiene memoria para efectos",
+            HardwareSaveStatus.NothingToSave => "— sin efecto asignado",
+            _ => "✘ error",
+        };
+        var when = r.Timestamp > 0 ? $" · {DateTimeOffset.FromUnixTimeMilliseconds(r.Timestamp).LocalDateTime:dd/MM HH:mm}" : "";
+        Console.WriteLine($"  {r.DeviceName}: {mark}{(r.Mode is null ? "" : $" · {r.Description} (modo «{r.Mode}»)")}{when}{(r.Error is null ? "" : $" · {r.Error}")}");
+    }
+}
+
 static void PrintStatus(StatusDto status)
 {
     Console.WriteLine($"Hardware listo: {status.HardwareReady} | OpenRGB: {status.OpenRgbConnected} | Emergencia: {status.EmergencyActive} {status.EmergencyReason}");
@@ -207,7 +256,8 @@ static async Task PrintCatalogAsync(CefiroApi api)
 {
     var catalog = await api.GetCatalogAsync();
     var b = catalog.Backend;
-    Console.WriteLine($"Backend: {b.Name} | admin: {b.IsAdministrator} | PawnIO: {b.PawnIoInstalled}");
+    Console.WriteLine($"Backend: {b.Name} | sistema: {b.Platform} | {(b.Platform == "Linux" ? "root" : "admin")}: {b.IsAdministrator} | " +
+                      $"driver de la placa ({b.BoardDriver ?? (b.Platform == "Linux" ? "nct6687" : "PawnIO")}): {b.PawnIoInstalled}");
     Console.WriteLine($"Placa: {b.Motherboard} | Chip: {b.SuperIoChip} | CPU: {b.Cpu} | GPU: {b.Gpu}");
     foreach (var w in b.Warnings)
         Console.WriteLine($"  ⚠ {w}");
@@ -298,6 +348,12 @@ static void PrintLighting(LightingStateDto s)
     var e = s.Settings.SyncEffect;
     Console.WriteLine($"  Efecto: {(s.Settings.SyncAll ? "sincronizado" : $"{s.Settings.Layers.Count} capas")} · {e.Kind} {string.Join(" ", e.Colors)} · " +
                       $"velocidad {e.Speed} · brillo general {s.Settings.Brightness} %");
+    Console.WriteLine($"  Guardar en la placa: {(s.Settings.SaveToHardware ? "SÍ (cada cambio queda en la memoria de los dispositivos)" : "no")}");
+    if (s.Hardware is { Count: > 0 } hardware)
+    {
+        Console.WriteLine("  Guardado en los dispositivos:");
+        PrintHardware(hardware);
+    }
 }
 
 static LightingDeviceDto FindDevice(LightingStateDto state, string text) =>
@@ -328,7 +384,7 @@ static async Task SetSyncEffectAsync(CefiroApi api, string[] positional, string[
 
 static async Task StreamMusicAsync(CefiroApi api, int seconds)
 {
-    using var capture = new Cefiro.Audio.AudioSpectrumCapture(30);
+    using var capture = Cefiro.Audio.AudioSpectrumSources.Create(30);
     var sent = 0;
     capture.Error += message => Console.Error.WriteLine(message);
     capture.SpectrumReady += (bands, level) =>
@@ -338,7 +394,7 @@ static async Task StreamMusicAsync(CefiroApi api, int seconds)
             Console.WriteLine($"  nivel {level:P0}  graves {bands[1]:0.00}  medios {bands[8]:0.00}  agudos {bands[14]:0.00}");
     };
 
-    Console.WriteLine($"Escuchando \"{Cefiro.Audio.AudioSpectrumCapture.DefaultOutputName()}\" durante {seconds} s…");
+    Console.WriteLine($"Escuchando \"{Cefiro.Audio.AudioSpectrumSources.DefaultOutputName() ?? "la salida predeterminada"}\" durante {seconds} s…");
     capture.Start();
     await Task.Delay(TimeSpan.FromSeconds(seconds));
     capture.Stop();
@@ -347,6 +403,12 @@ static async Task StreamMusicAsync(CefiroApi api, int seconds)
 
 static async Task AudioSelfTestAsync(CefiroApi api)
 {
+    if (!OperatingSystem.IsWindows())
+    {
+        Console.Error.WriteLine("audio-selftest reproduce un tono con WASAPI y solo existe en Windows. En Linux usa «cefiro-cli music».");
+        return;
+    }
+
     // Reproduce un tono suave (100 Hz, 15 % de volumen) 4 s, después 3 s de silencio, y comprueba de
     // punta a punta que los LEDs que envía el servicio se iluminan con el sonido y se apagan sin él.
     var gen = new NAudio.Wave.SampleProviders.SignalGenerator(48000, 2)

@@ -1,0 +1,155 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Cefiro.Desktop.ViewModels"
+             xmlns:c="using:Cefiro.Desktop.Controls"
+             x:Class="Cefiro.Desktop.Views.DashboardView"
+             x:DataType="vm:DashboardViewModel">
+  <StackPanel Spacing="20">
+    <StackPanel Spacing="4">
+      <TextBlock Classes="title" Text="Panel" />
+      <TextBlock Classes="subtitle" Text="{Binding Subtitle}" />
+    </StackPanel>
+
+    <UniformGrid Columns="4" ColumnSpacing="18">
+      <!-- Procesador -->
+      <Border Classes="card">
+        <StackPanel Spacing="10">
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <Path Classes="icon" Data="{StaticResource IconCpu}" />
+            <TextBlock Classes="h2" Text="Procesador" />
+          </StackPanel>
+          <c:RingGauge Height="190" Value="{Binding CpuGauge}" Maximum="100" Text="{Binding CpuTemp}" Unit="{Binding TemperatureUnit}"
+                       Caption="temperatura" Color="{Binding CpuColor}" />
+          <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto" RowSpacing="8">
+            <TextBlock Classes="label" Text="Uso" />
+            <TextBlock Grid.Column="1" Classes="value" Text="{Binding CpuLoad}" />
+            <TextBlock Grid.Row="1" Classes="label" Text="Frecuencia" />
+            <TextBlock Grid.Row="1" Grid.Column="1" Classes="value" Text="{Binding CpuClock}" />
+            <TextBlock Grid.Row="2" Classes="label" Text="Consumo" />
+            <TextBlock Grid.Row="2" Grid.Column="1" Classes="value" Text="{Binding CpuPower}" />
+          </Grid>
+        </StackPanel>
+      </Border>
+
+      <!-- Gráfica -->
+      <Border Classes="card">
+        <StackPanel Spacing="10">
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <Path Classes="icon" Data="{StaticResource IconGpu}" />
+            <TextBlock Classes="h2" Text="Gráfica" />
+          </StackPanel>
+          <c:RingGauge Height="190" Value="{Binding GpuGauge}" Maximum="100" Text="{Binding GpuTemp}" Unit="{Binding TemperatureUnit}"
+                       Caption="temperatura" Color="{Binding GpuColor}" />
+          <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto" RowSpacing="8">
+            <TextBlock Classes="label" Text="Uso" />
+            <TextBlock Grid.Column="1" Classes="value" Text="{Binding GpuLoad}" />
+            <TextBlock Grid.Row="1" Classes="label" Text="Frecuencia" />
+            <TextBlock Grid.Row="1" Grid.Column="1" Classes="value" Text="{Binding GpuClock}" />
+            <TextBlock Grid.Row="2" Classes="label" Text="Consumo" />
+            <TextBlock Grid.Row="2" Grid.Column="1" Classes="value" Text="{Binding GpuPower}" />
+          </Grid>
+        </StackPanel>
+      </Border>
+
+      <!-- Memoria -->
+      <Border Classes="card">
+        <StackPanel Spacing="10">
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <Path Classes="icon" Data="{StaticResource IconMemory}" />
+            <TextBlock Classes="h2" Text="Memoria" />
+          </StackPanel>
+          <c:RingGauge Height="190" Value="{Binding RamGauge}" Maximum="100" Text="{Binding RamLoad}" Unit="%" Caption="en uso" Color="#FF7C4DFF" />
+          <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto" RowSpacing="8">
+            <TextBlock Classes="label" Text="Usada" />
+            <TextBlock Grid.Column="1" Classes="value" Text="{Binding RamUsed}" />
+            <TextBlock Grid.Row="1" Classes="label" Text="Temperatura" />
+            <TextBlock Grid.Row="1" Grid.Column="1" Classes="value" Text="{Binding RamTemp}" />
+            <TextBlock Grid.Row="2" Classes="label" Text="VRAM de la gráfica" />
+            <TextBlock Grid.Row="2" Grid.Column="1" Classes="value" Text="{Binding Vram}" />
+          </Grid>
+        </StackPanel>
+      </Border>
+
+      <!-- Placa base -->
+      <Border Classes="card">
+        <StackPanel Spacing="10">
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <Path Classes="icon" Data="{StaticResource IconBoard}" />
+            <TextBlock Classes="h2" Text="Placa base" />
+          </StackPanel>
+          <c:RingGauge Height="190" Value="{Binding BoardGauge}" Maximum="100" Text="{Binding BoardMain}" Unit="{Binding TemperatureUnit}"
+                       Caption="{Binding BoardCaption}" Color="{Binding BoardColor}" />
+          <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto" RowSpacing="8">
+            <TextBlock Classes="label" Text="VRM" />
+            <TextBlock Grid.Column="1" Classes="value" Text="{Binding Vrm}" />
+            <TextBlock Grid.Row="1" Classes="label" Text="Chipset" />
+            <TextBlock Grid.Row="1" Grid.Column="1" Classes="value" Text="{Binding Chipset}" />
+            <TextBlock Grid.Row="2" Classes="label" Text="Interior de la caja" />
+            <TextBlock Grid.Row="2" Grid.Column="1" Classes="value" Text="{Binding BoardTemp}" />
+          </Grid>
+        </StackPanel>
+      </Border>
+    </UniformGrid>
+
+    <Grid ColumnDefinitions="3*,2*" ColumnSpacing="18">
+      <!-- Historial -->
+      <Border Classes="card">
+        <StackPanel Spacing="12">
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Spacing="4">
+              <TextBlock Classes="h2" Text="Historial" />
+              <StackPanel Orientation="Horizontal" Spacing="16">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <Ellipse Width="8" Height="8" Fill="#FF00E5FF" VerticalAlignment="Center" />
+                  <TextBlock Classes="label" Text="CPU" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <Ellipse Width="8" Height="8" Fill="#FFFF2E88" VerticalAlignment="Center" />
+                  <TextBlock Classes="label" Text="GPU" />
+                </StackPanel>
+                <TextBlock Classes="small" Text="continua: temperatura · discontinua: uso (%)" VerticalAlignment="Center" />
+              </StackPanel>
+            </StackPanel>
+            <Border Grid.Column="1" Classes="pill" Padding="4" VerticalAlignment="Top">
+              <StackPanel Orientation="Horizontal" Spacing="2">
+                <RadioButton Classes="segment" GroupName="range" Content="60 s" IsChecked="{Binding Range60}" />
+                <RadioButton Classes="segment" GroupName="range" Content="10 min" IsChecked="{Binding Range10}" />
+                <RadioButton Classes="segment" GroupName="range" Content="1 h" IsChecked="{Binding Range60m}" />
+              </StackPanel>
+            </Border>
+          </Grid>
+          <c:HistoryChart Height="250" Series="{Binding History}" Maximum="100" />
+        </StackPanel>
+      </Border>
+
+      <!-- Ventiladores -->
+      <Border Grid.Column="1" Classes="card">
+        <StackPanel Spacing="12">
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <Path Classes="icon" Data="{StaticResource IconFan}" />
+            <TextBlock Classes="h2" Text="Ventiladores" />
+          </StackPanel>
+          <TextBlock Classes="label" TextWrapping="Wrap" IsVisible="{Binding !HasFans}"
+                     Text="Sin salidas de ventilador: falta el driver de la placa (nct6687) o el servicio no tiene permisos." />
+          <ItemsControl ItemsSource="{Binding Fans}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:FanRowViewModel">
+                <Grid ColumnDefinitions="110,*,90" Margin="0,6" ColumnSpacing="12">
+                  <StackPanel>
+                    <TextBlock Text="{Binding Header}" FontWeight="SemiBold" FontSize="13" />
+                    <TextBlock Classes="small" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                  </StackPanel>
+                  <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="4">
+                    <ProgressBar Value="{Binding Percent}" Maximum="100" />
+                    <TextBlock Classes="small" Text="{Binding ModeText}" />
+                  </StackPanel>
+                  <TextBlock Grid.Column="2" Classes="value" Text="{Binding RpmText}" VerticalAlignment="Center" />
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </Border>
+    </Grid>
+  </StackPanel>
+</UserControl>

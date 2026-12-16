@@ -1,9 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net10.0-windows</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <RootNamespace>Cefiro.Audio</RootNamespace>
-    <Description>Captura del audio del sistema (WASAPI loopback) y espectro para el efecto Música.</Description>
+    <Description>Captura del audio del sistema (WASAPI loopback en Windows, PulseAudio/PipeWire en Linux) y espectro para el efecto Música.</Description>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>

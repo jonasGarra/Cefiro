@@ -1,0 +1,54 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Cefiro.Desktop.ViewModels"
+             xmlns:v="using:Cefiro.Desktop.Views"
+             x:Class="Cefiro.Desktop.App"
+             x:DataType="vm:AppTrayViewModel"
+             Name="Céfiro"
+             RequestedThemeVariant="Dark">
+
+  <Application.Styles>
+    <FluentTheme>
+      <FluentTheme.Palettes>
+        <ColorPaletteResources x:Key="Dark" Accent="#FF00E5FF" AltHigh="#FF06080F" AltLow="#FF06080F" AltMedium="#FF0A0F1E"
+                               AltMediumHigh="#FF0A0F1E" AltMediumLow="#FF0A0F1E" BaseHigh="#FFF2F6FF" BaseLow="#FF1F2638"
+                               BaseMedium="#FF9AA6C0" BaseMediumHigh="#FFC4CCDD" BaseMediumLow="#FF5D6880" ChromeAltLow="#FFC4CCDD"
+                               ChromeBlackHigh="#FF000000" ChromeBlackLow="#FFC4CCDD" ChromeBlackMedium="#FF000000"
+                               ChromeBlackMediumLow="#FF000000" ChromeDisabledHigh="#FF1F2638" ChromeDisabledLow="#FF5D6880"
+                               ChromeGray="#FF7A859C" ChromeHigh="#FF7A859C" ChromeLow="#FF0E1424" ChromeMedium="#FF121A2C"
+                               ChromeMediumLow="#FF18213A" ChromeWhite="#FFFFFFFF" ListLow="#14FFFFFF" ListMedium="#22FFFFFF"
+                               RegionColor="#FF06080F" />
+      </FluentTheme.Palettes>
+    </FluentTheme>
+    <StyleInclude Source="avares://Avalonia.Controls.ColorPicker/Themes/Fluent/Fluent.xaml" />
+    <StyleInclude Source="avares://Cefiro/Styles/Theme.axaml" />
+  </Application.Styles>
+
+  <Application.DataTemplates>
+    <DataTemplate DataType="vm:DashboardViewModel"><v:DashboardView /></DataTemplate>
+    <DataTemplate DataType="vm:FansViewModel"><v:FansView /></DataTemplate>
+    <DataTemplate DataType="vm:LightingViewModel"><v:LightingView /></DataTemplate>
+    <DataTemplate DataType="vm:SensorsViewModel"><v:SensorsView /></DataTemplate>
+    <DataTemplate DataType="vm:ProfilesViewModel"><v:ProfilesView /></DataTemplate>
+    <DataTemplate DataType="vm:SettingsViewModel"><v:SettingsView /></DataTemplate>
+  </Application.DataTemplates>
+
+  <TrayIcon.Icons>
+    <TrayIcons>
+      <TrayIcon Icon="/Assets/cefiro.ico" ToolTipText="{Binding ToolTip}" Command="{Binding ShowCommand}">
+        <TrayIcon.Menu>
+          <NativeMenu>
+            <NativeMenuItem Header="Abrir Céfiro" Command="{Binding ShowCommand}" />
+            <NativeMenuItemSeparator />
+            <NativeMenuItem Header="Ventiladores: Silencioso" Command="{Binding PresetCommand}" CommandParameter="Silent" />
+            <NativeMenuItem Header="Ventiladores: Equilibrado" Command="{Binding PresetCommand}" CommandParameter="Balanced" />
+            <NativeMenuItem Header="Ventiladores: Rendimiento" Command="{Binding PresetCommand}" CommandParameter="Performance" />
+            <NativeMenuItem Header="Ventiladores: Máximo" Command="{Binding PresetCommand}" CommandParameter="Maximum" />
+            <NativeMenuItemSeparator />
+            <NativeMenuItem Header="Salir" Command="{Binding ExitCommand}" />
+          </NativeMenu>
+        </TrayIcon.Menu>
+      </TrayIcon>
+    </TrayIcons>
+  </TrayIcon.Icons>
+</Application>

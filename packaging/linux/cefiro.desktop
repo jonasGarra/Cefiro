@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Céfiro
+GenericName=Ventiladores e iluminación RGB
+Comment=Controla los ventiladores y las luces RGB del PC (también guardadas en la placa)
+Exec=/opt/cefiro/Cefiro
+Icon=cefiro
+Terminal=false
+Categories=System;Settings;HardwareSettings;
+Keywords=ventiladores;fan;rgb;luces;openrgb;temperatura;
+StartupWMClass=Cefiro

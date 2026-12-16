@@ -72,8 +72,25 @@ public sealed class OpenRgbLightingBackend(ILogger<OpenRgbLightingBackend> logge
             .Select(m => m.Name)
             .ToList(),
         LedNames = d.LedDisplayNames.Count == d.Leds.Count ? d.LedDisplayNames : d.Leds.Select(l => l.Name).ToList(),
+        HardwareModes = d.Modes
+            .Where(m => !m.Name.Equals("Direct", StringComparison.OrdinalIgnoreCase))
+            .Select(m => new LightModeInfo(m.Name, Caps(m.Flags), (int)m.ColorsMin, (int)m.ColorsMax))
+            .ToList(),
         Handle = d,
     };
+
+    private static LightModeCaps Caps(ModeFlags flags)
+    {
+        var caps = LightModeCaps.None;
+        if (flags.HasFlag(ModeFlags.HasSpeed)) caps |= LightModeCaps.Speed;
+        if (flags.HasFlag(ModeFlags.HasBrightness)) caps |= LightModeCaps.Brightness;
+        if (flags.HasFlag(ModeFlags.HasPerLedColor)) caps |= LightModeCaps.PerLedColor;
+        if (flags.HasFlag(ModeFlags.HasModeSpecificColor)) caps |= LightModeCaps.ModeSpecificColor;
+        if (flags.HasFlag(ModeFlags.HasRandomColor)) caps |= LightModeCaps.RandomColor;
+        if (flags.HasFlag(ModeFlags.ManualSave)) caps |= LightModeCaps.ManualSave;
+        if (flags.HasFlag(ModeFlags.AutomaticSave)) caps |= LightModeCaps.AutomaticSave;
+        return caps;
+    }
 
     public async Task SetDirectModeAsync(LightDevice device, CancellationToken cancellationToken)
     {
@@ -133,6 +150,97 @@ public sealed class OpenRgbLightingBackend(ILogger<OpenRgbLightingBackend> logge
             await client.UpdateModeAsync(d.Id, mode, cancellationToken).ConfigureAwait(false);
         }
     }
+
+    /// <summary>
+    /// Aplica un modo de hardware y, si se pide, lo guarda en la memoria del dispositivo.
+    ///
+    /// El servidor de OpenRGB aplica los cambios en un hilo propio del dispositivo, mientras que la orden de
+    /// guardar (SAVEMODE) escribe al momento lo que tenga el controlador. Por eso el orden es: modo → colores →
+    /// confirmación del servidor (una petición de datos del dispositivo hace de barrera, porque se atiende
+    /// después de lo anterior) → una pausa para que el hilo del dispositivo escriba en el hardware → guardar.
+    /// </summary>
+    public async Task<HardwareApplyOutcome> ApplyHardwareModeAsync(LightDevice device, HardwarePlan plan, bool save, CancellationToken cancellationToken)
+    {
+        var client = Client();
+        var d = Native(device);
+        var template = d.Modes.FirstOrDefault(m => m.Name.Equals(plan.Mode, StringComparison.OrdinalIgnoreCase))
+                       ?? throw new ArgumentException($"El dispositivo no tiene el modo \"{plan.Mode}\".");
+        var mode = template.Clone();
+
+        if (mode.HasSpeed)
+            mode.Speed = (uint)Math.Round(mode.SpeedMin + (mode.SpeedMax - (double)mode.SpeedMin) * Math.Clamp(plan.Speed01, 0, 1));
+        if (mode.HasBrightness)
+            mode.Brightness = (uint)Math.Round(mode.BrightnessMin + (mode.BrightnessMax - (double)mode.BrightnessMin) * Math.Clamp(plan.Brightness01, 0, 1));
+
+        var perLed = false;
+        if (plan.RandomColors && mode.Flags.HasFlag(ModeFlags.HasRandomColor))
+        {
+            mode.ColorMode = ModeColorMode.Random;
+        }
+        else if (mode.HasPerLedColor)
+        {
+            mode.ColorMode = ModeColorMode.PerLed;
+            perLed = true;
+        }
+        else if (mode.Flags.HasFlag(ModeFlags.HasModeSpecificColor) && mode.ColorsMax > 0)
+        {
+            IReadOnlyList<Rgb> colors = plan.ModeColors.Count > 0 ? plan.ModeColors : [Rgb.White];
+            var count = (int)Math.Clamp(colors.Count, Math.Max(1, mode.ColorsMin), mode.ColorsMax);
+            mode.Colors = Enumerable.Range(0, count).Select(i => colors[i % colors.Count]).Select(c => new OpenRgbColor(c.R, c.G, c.B)).ToArray();
+            mode.ColorMode = ModeColorMode.ModeSpecific;
+        }
+        else if (mode.Flags.HasFlag(ModeFlags.HasRandomColor))
+        {
+            mode.ColorMode = ModeColorMode.Random;
+        }
+        else
+        {
+            mode.ColorMode = ModeColorMode.None;
+        }
+
+        await client.UpdateModeAsync(d.Id, mode, cancellationToken).ConfigureAwait(false);
+
+        if (perLed)
+        {
+            var wire = new OpenRgbColor[d.Leds.Count];
+            for (var i = 0; i < wire.Length; i++)
+            {
+                var c = i < plan.LedColors.Length ? plan.LedColors[i] : (plan.LedColors.Length > 0 ? plan.LedColors[^1] : Rgb.Black);
+                wire[i] = new OpenRgbColor(c.R, c.G, c.B);
+            }
+
+            await client.UpdateLedsAsync(d.Id, wire, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (!save)
+            return HardwareApplyOutcome.Applied;
+
+        if (mode.Flags.HasFlag(ModeFlags.ManualSave) && client.ProtocolVersion >= 3)
+        {
+            // Barrera: cuando llega la respuesta, el servidor ya ha atendido el modo y los colores.
+            await client.RequestControllerAsync(d.Id, cancellationToken).ConfigureAwait(false);
+            // El hilo del dispositivo los escribe en el hardware enseguida; se le da margen de sobra.
+            await Task.Delay(HardwareWriteMargin, cancellationToken).ConfigureAwait(false);
+            await client.SaveModeAsync(d.Id, mode, cancellationToken).ConfigureAwait(false);
+            // Y otra barrera: el servidor guarda antes de atender la siguiente petición de este dispositivo.
+            await client.RequestControllerAsync(d.Id, cancellationToken).ConfigureAwait(false);
+            logger.LogInformation("{Device}: modo «{Mode}» guardado en su memoria", device.Name, mode.Name);
+            return HardwareApplyOutcome.Saved;
+        }
+
+        if (mode.Flags.HasFlag(ModeFlags.AutomaticSave))
+        {
+            // Este dispositivo guarda cada cambio de modo él solo: basta con que se haya aplicado.
+            await client.RequestControllerAsync(d.Id, cancellationToken).ConfigureAwait(false);
+            await Task.Delay(HardwareWriteMargin, cancellationToken).ConfigureAwait(false);
+            return HardwareApplyOutcome.SavedAutomatically;
+        }
+
+        return HardwareApplyOutcome.NotSavable;
+    }
+
+    /// <summary>Margen para que el hilo del dispositivo escriba en el hardware antes de guardar.</summary>
+    private static readonly TimeSpan HardwareWriteMargin = TimeSpan.FromMilliseconds(600);
 
     public ValueTask SendColorsAsync(LightDevice device, ReadOnlyMemory<Rgb> colors, CancellationToken cancellationToken)
     {

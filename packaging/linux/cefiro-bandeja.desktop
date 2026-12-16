@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Céfiro (bandeja)
+Comment=Céfiro en la bandeja al iniciar sesión (avisos y efecto Música)
+Exec=/opt/cefiro/Cefiro --tray
+Icon=cefiro
+Terminal=false
+NoDisplay=true
+X-GNOME-Autostart-enabled=true
+X-KDE-autostart-after=panel

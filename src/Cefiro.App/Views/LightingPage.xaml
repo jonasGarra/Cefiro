@@ -169,6 +169,24 @@
                 </Border>
 
                 <StackPanel Grid.Column="1" Margin="9,0,0,0">
+                    <!-- Guardar en la placa: igual en la BIOS, al arrancar, en Windows y en Linux -->
+                    <Border Style="{StaticResource GlassCard}" Margin="0,0,0,18">
+                        <StackPanel>
+                            <DockPanel Margin="0,0,0,6">
+                                <ui:ToggleSwitch DockPanel.Dock="Right" IsChecked="{Binding SaveToHardware}" />
+                                <ui:SymbolIcon Symbol="Save24" FontSize="18" Foreground="{DynamicResource CefiroAccentBrush}" Margin="0,0,8,0" />
+                                <TextBlock Style="{StaticResource SectionTitle}" Text="Guardar en la placa" VerticalAlignment="Center" />
+                            </DockPanel>
+                            <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,0,0,12"
+                                       Text="Cada cambio se escribe en la memoria de la placa y la RAM: se verá igual en la BIOS, al arrancar y en Windows o Linux aunque Céfiro no esté abierto. Música y Temperatura solo existen con Céfiro: en la memoria queda su primer color." />
+                            <DockPanel>
+                                <Button DockPanel.Dock="Left" Style="{StaticResource AccentButton}" Padding="16,7" Content="Guardar ahora"
+                                        Command="{Binding SaveToHardwareNowCommand}" />
+                                <TextBlock Style="{StaticResource Caption}" Margin="12,0,0,0" VerticalAlignment="Center" TextWrapping="Wrap" Text="{Binding HardwareText}" />
+                            </DockPanel>
+                        </StackPanel>
+                    </Border>
+
                     <!-- General -->
                     <Border Style="{StaticResource GlassCard}" Margin="0,0,0,18">
                         <StackPanel>

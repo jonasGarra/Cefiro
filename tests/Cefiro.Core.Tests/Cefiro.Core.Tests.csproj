@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net10.0-windows</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <IsPackable>false</IsPackable>
     <OutputType>Exe</OutputType>
   </PropertyGroup>
@@ -19,6 +19,7 @@
     <ProjectReference Include="..\..\src\Cefiro.Ipc\Cefiro.Ipc.csproj" />
     <ProjectReference Include="..\..\src\Cefiro.Demo\Cefiro.Demo.csproj" />
     <ProjectReference Include="..\..\src\Cefiro.Audio\Cefiro.Audio.csproj" />
+    <ProjectReference Include="..\..\src\Cefiro.Hardware.Linux\Cefiro.Hardware.Linux.csproj" />
   </ItemGroup>
 
 </Project>

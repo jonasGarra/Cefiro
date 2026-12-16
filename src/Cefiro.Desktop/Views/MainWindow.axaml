@@ -1,0 +1,73 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Cefiro.Desktop.ViewModels"
+        xmlns:inf="using:Cefiro.Desktop.Infrastructure"
+        x:Class="Cefiro.Desktop.Views.MainWindow"
+        x:DataType="vm:MainViewModel"
+        Title="Céfiro"
+        Icon="/Assets/cefiro.ico"
+        Width="1440" Height="900" MinWidth="1000" MinHeight="640"
+        WindowStartupLocation="CenterScreen"
+        Background="#FF06080F">
+
+  <Grid ColumnDefinitions="112,*" Background="{StaticResource CefiroBackdropBrush}">
+
+    <!-- Barra lateral -->
+    <Border Grid.Column="0" Classes="card" Margin="14,14,0,14" Padding="10,16" CornerRadius="22">
+      <DockPanel>
+        <Image DockPanel.Dock="Top" Source="/Assets/cefiro-256.png" Width="52" Height="52" Margin="0,0,0,18" />
+        <ListBox DockPanel.Dock="Bottom" Classes="nav" ItemsSource="{Binding SettingsNav}" SelectedItem="{Binding SelectedSettingsNav}">
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="vm:NavItem">
+              <StackPanel Spacing="6" Margin="0,10" HorizontalAlignment="Center">
+                <Path Classes="icon" Data="{Binding Icon, Converter={x:Static inf:IconConverter.Instance}}" HorizontalAlignment="Center" />
+                <TextBlock Text="{Binding Title}" FontSize="12" HorizontalAlignment="Center" />
+              </StackPanel>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+        <ListBox Classes="nav" ItemsSource="{Binding Nav}" SelectedItem="{Binding SelectedNav}">
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="vm:NavItem">
+              <StackPanel Spacing="6" Margin="0,10" HorizontalAlignment="Center">
+                <Path Classes="icon" Data="{Binding Icon, Converter={x:Static inf:IconConverter.Instance}}" HorizontalAlignment="Center" />
+                <TextBlock Text="{Binding Title}" FontSize="12" HorizontalAlignment="Center" />
+              </StackPanel>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+      </DockPanel>
+    </Border>
+
+    <!-- Contenido -->
+    <Grid Grid.Column="1" RowDefinitions="Auto,Auto,*" Margin="24,14,24,0">
+      <StackPanel Grid.Row="0" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10">
+        <Border Classes="pill" IsVisible="{Binding IsDemo}" Background="#22FFB300" BorderBrush="#66FFB300">
+          <TextBlock Text="MODO DEMO · datos simulados" Foreground="#FFFFB300" FontWeight="SemiBold" FontSize="13" />
+        </Border>
+        <Border Classes="pill">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Ellipse Width="9" Height="9" Fill="{Binding ConnectionBrush}" VerticalAlignment="Center" />
+            <TextBlock Text="{Binding ConnectionText}" FontSize="13" />
+          </StackPanel>
+        </Border>
+      </StackPanel>
+
+      <Border Grid.Row="1" Classes="banner" Margin="0,12,0,0" IsVisible="{Binding BannerVisible}">
+        <Grid ColumnDefinitions="Auto,*,Auto">
+          <Path Classes="icon" Data="{StaticResource IconWarning}" Stroke="#FFFFB300" Margin="0,0,14,0" VerticalAlignment="Center" />
+          <StackPanel Grid.Column="1" Spacing="2">
+            <TextBlock Text="{Binding BannerTitle}" FontWeight="SemiBold" FontSize="15" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding BannerText}" Classes="label" TextWrapping="Wrap" />
+          </StackPanel>
+          <Button Grid.Column="2" Content="✕" Background="Transparent" VerticalAlignment="Center"
+                  IsVisible="{Binding BannerDismissable}" Command="{Binding DismissBannerCommand}" />
+        </Grid>
+      </Border>
+
+      <ScrollViewer Grid.Row="2" Margin="0,8,0,0" HorizontalScrollBarVisibility="Disabled">
+        <ContentControl Content="{Binding CurrentPage}" Margin="0,0,6,24" />
+      </ScrollViewer>
+    </Grid>
+  </Grid>
+</Window>

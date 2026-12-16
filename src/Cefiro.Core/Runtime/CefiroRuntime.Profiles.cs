@@ -1,4 +1,4 @@
-using System.Diagnostics;
+using Cefiro.Core.Lighting;
 using Cefiro.Ipc.Contracts;
 using Microsoft.Extensions.Logging;
 
@@ -127,10 +127,16 @@ public sealed partial class CefiroRuntime
             return _profiles.FirstOrDefault(p => p.Id == id);
     }
 
-    /// <summary>"Juego.EXE", "C:\juegos\juego.exe" o "juego" → "juego.exe".</summary>
+    /// <summary>
+    /// "Juego.EXE", "C:\juegos\juego.exe", "/usr/bin/juego" o "juego" → "juego.exe". Es la misma forma en
+    /// Windows y en Linux (allí los juegos de Wine/Proton también se llaman "algo.exe"), así que un perfil
+    /// exportado en un sistema funciona en el otro.
+    /// </summary>
     internal static string NormalizeProgram(string program)
     {
-        var name = Path.GetFileName(program.Trim().Trim('"')).ToLowerInvariant();
+        var path = program.Trim().Trim('"');
+        var slash = path.LastIndexOfAny(['/', '\\']);
+        var name = (slash >= 0 ? path[(slash + 1)..] : path).ToLowerInvariant();
         return name.EndsWith(".exe", StringComparison.Ordinal) ? name : name + ".exe";
     }
 
@@ -224,10 +230,14 @@ public sealed partial class CefiroRuntime
         return ProfilesState();
     }
 
-    /// <summary>Aplica los ventiladores y las luces de un perfil (validados como siempre).</summary>
+    /// <summary>
+    /// Aplica los ventiladores y las luces de un perfil (validados como siempre). Elegido a mano es un cambio
+    /// tuyo (con «Guardar en la placa» se guarda en los dispositivos); al abrir un programa es pasajero.
+    /// </summary>
     private async Task ActivateProfileAsync(ProfileDto profile, string? activatedBy)
     {
-        await ApplySettingsAsync(profile.Fans, profile.Lighting).ConfigureAwait(false);
+        await ApplySettingsAsync(profile.Fans, profile.Lighting,
+            activatedBy is null ? LightingChange.User : LightingChange.Temporary).ConfigureAwait(false);
 
         lock (_profilesGate)
         {
@@ -240,7 +250,7 @@ public sealed partial class CefiroRuntime
         PublishProfiles();
     }
 
-    private async Task ApplySettingsAsync(FanSettingsDto? fans, LightingSettingsDto? lighting)
+    private async Task ApplySettingsAsync(FanSettingsDto? fans, LightingSettingsDto? lighting, LightingChange change)
     {
         if (fans is not null && _fanSettings is { } current)
         {
@@ -261,7 +271,7 @@ public sealed partial class CefiroRuntime
             {
                 // Tamaños de zona y favoritos son del PC, no del perfil.
                 var now = engine.Settings;
-                ApplyLightingSettings(lighting with { ZoneSizes = now.ZoneSizes, Favorites = now.Favorites }, save: true);
+                ApplyLightingSettings(lighting with { ZoneSizes = now.ZoneSizes, Favorites = now.Favorites }, save: true, change);
             }
             catch (Exception ex)
             {
@@ -294,22 +304,8 @@ public sealed partial class CefiroRuntime
     private static IReadOnlySet<string> RealRunningPrograms()
     {
         var names = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var process in Process.GetProcesses())
-        {
-            try
-            {
-                names.Add(process.ProcessName.ToLowerInvariant() + ".exe");
-            }
-            catch
-            {
-                // El proceso ha terminado mientras se leía.
-            }
-            finally
-            {
-                process.Dispose();
-            }
-        }
-
+        foreach (var process in Platform.ProcessList.Snapshot())
+            names.Add(NormalizeProgram(process.Name));
         return names;
     }
 
@@ -384,7 +380,7 @@ public sealed partial class CefiroRuntime
         }
 
         if (before is not null)
-            await ApplySettingsAsync(before.Fans, before.Lighting).ConfigureAwait(false);
+            await ApplySettingsAsync(before.Fans, before.Lighting, LightingChange.Temporary).ConfigureAwait(false);
 
         lock (_profilesGate)
         {

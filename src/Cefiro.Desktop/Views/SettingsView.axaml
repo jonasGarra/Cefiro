@@ -1,0 +1,104 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Cefiro.Desktop.ViewModels"
+             x:Class="Cefiro.Desktop.Views.SettingsView"
+             x:DataType="vm:SettingsViewModel">
+  <StackPanel Spacing="20">
+    <StackPanel Spacing="4">
+      <TextBlock Classes="title" Text="Ajustes" />
+      <TextBlock Classes="subtitle" Text="Interfaz, seguridad y estado del servicio" />
+    </StackPanel>
+
+    <Grid ColumnDefinitions="*,*" ColumnSpacing="18">
+      <StackPanel Spacing="18">
+        <Border Classes="card">
+          <StackPanel Spacing="14">
+            <TextBlock Classes="h2" Text="Interfaz" />
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Text="Temperaturas en °F" VerticalAlignment="Center" />
+              <ToggleSwitch Grid.Column="1" IsChecked="{Binding Fahrenheit}" OnContent="" OffContent="" />
+            </Grid>
+            <Grid ColumnDefinitions="*,Auto">
+              <StackPanel>
+                <TextBlock Text="Arrancar en la bandeja al iniciar sesión" />
+                <TextBlock Classes="small" Text="~/.config/autostart/cefiro.desktop" />
+              </StackPanel>
+              <ToggleSwitch Grid.Column="1" IsChecked="{Binding StartWithSession}" OnContent="" OffContent="" />
+            </Grid>
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Text="Al cerrar la ventana, quedarse en la bandeja" VerticalAlignment="Center" />
+              <ToggleSwitch Grid.Column="1" IsChecked="{Binding CloseToTray}" OnContent="" OffContent="" />
+            </Grid>
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Text="Avisos del escritorio (temperatura, ventilador parado, emergencia)" VerticalAlignment="Center" TextWrapping="Wrap" />
+              <ToggleSwitch Grid.Column="1" IsChecked="{Binding Notifications}" OnContent="" OffContent="" />
+            </Grid>
+          </StackPanel>
+        </Border>
+
+        <Border Classes="card">
+          <StackPanel Spacing="12">
+            <TextBlock Classes="h2" Text="Seguridad" />
+            <TextBlock Classes="label" TextWrapping="Wrap" Text="Si se llega a estas temperaturas, todos los ventiladores se ponen al 100 % hasta que bajen 8 °C durante 15 s." />
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Classes="label" Text="Emergencia por la CPU" />
+              <TextBlock Grid.Column="1" Classes="value" Text="{Binding CpuCriticalText}" />
+            </Grid>
+            <Slider Minimum="70" Maximum="95" Value="{Binding CpuCritical}" TickFrequency="1" IsSnapToTickEnabled="True" />
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Classes="label" Text="Emergencia por la gráfica" />
+              <TextBlock Grid.Column="1" Classes="value" Text="{Binding GpuCriticalText}" />
+            </Grid>
+            <Slider Minimum="65" Maximum="90" Value="{Binding GpuCritical}" TickFrequency="1" IsSnapToTickEnabled="True" />
+          </StackPanel>
+        </Border>
+      </StackPanel>
+
+      <StackPanel Grid.Column="1" Spacing="18">
+        <Border Classes="card">
+          <StackPanel Spacing="10">
+            <TextBlock Classes="h2" Text="Servicio y hardware" />
+            <TextBlock Classes="label" Text="Servicio" />
+            <TextBlock Text="{Binding ServiceState}" TextWrapping="Wrap" />
+            <TextBlock Classes="label" Text="Consumo del servicio" />
+            <TextBlock Text="{Binding ServiceUsage}" TextWrapping="Wrap" />
+            <TextBlock Classes="label" Text="Consumo de esta ventana" />
+            <TextBlock Text="{Binding UiUsage}" TextWrapping="Wrap" />
+            <TextBlock Classes="label" Text="Sistema" />
+            <TextBlock Text="{Binding Platform}" TextWrapping="Wrap" />
+            <TextBlock Classes="label" Text="Hardware" />
+            <TextBlock Text="{Binding Hardware}" TextWrapping="Wrap" />
+            <TextBlock Classes="label" Text="Permisos y driver de la placa" />
+            <TextBlock Text="{Binding Driver}" TextWrapping="Wrap" />
+            <TextBlock Classes="label" Text="Luces" />
+            <TextBlock Text="{Binding Lights}" TextWrapping="Wrap" />
+            <Button Classes="ghost" Content="Volver a conectar" Command="{Binding ReconnectCommand}" Margin="0,6,0,0" />
+          </StackPanel>
+        </Border>
+
+        <Border Classes="card">
+          <StackPanel Spacing="10">
+            <TextBlock Classes="h2" Text="Avisos" />
+            <TextBlock Classes="label" Text="Todo en orden." IsVisible="{Binding !Warnings.Count}" />
+            <ItemsControl ItemsSource="{Binding Warnings}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="x:String">
+                  <TextBlock Text="{Binding StringFormat='• {0}'}" TextWrapping="Wrap" Margin="0,3" Foreground="#FFFFB300" />
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock Classes="label" Text="Programas que pueden interferir" Margin="0,8,0,0" />
+            <TextBlock Classes="small" Text="Ninguno." IsVisible="{Binding !Conflicts.Count}" />
+            <ItemsControl ItemsSource="{Binding Conflicts}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="x:String">
+                  <TextBlock Text="{Binding StringFormat='• {0}'}" TextWrapping="Wrap" Margin="0,3" />
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </Border>
+      </StackPanel>
+    </Grid>
+  </StackPanel>
+</UserControl>

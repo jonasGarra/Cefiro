@@ -4,10 +4,18 @@ using Microsoft.Extensions.Logging;
 
 namespace Cefiro.Core.Runtime;
 
-/// <summary>Iluminación: configuración, motor de efectos y vista previa.</summary>
+/// <summary>Lo último que este sistema escribió en la memoria de los dispositivos (iluminacion-placa.json).</summary>
+internal sealed record HardwareLightingStore
+{
+    public LightingSettingsDto? Settings { get; init; }
+    public IReadOnlyList<HardwareSaveResultDto> Results { get; init; } = [];
+}
+
+/// <summary>Iluminación: configuración, motor de efectos, vista previa y guardado en la memoria de los dispositivos.</summary>
 public sealed partial class CefiroRuntime
 {
     private const string LightingSettingsFile = "iluminacion.json";
+    private const string HardwareLightingFile = "iluminacion-placa.json";
 
     private LightingEngine? _lightingEngine;
     private volatile float?[]? _sensorSnapshot;
@@ -29,8 +37,25 @@ public sealed partial class CefiroRuntime
         Route<LightingSettingsDto, LightingStateDto>(Methods.SetLighting, (request, _) =>
         {
             var engine = _lightingEngine ?? throw new InvalidOperationException("La iluminación todavía se está iniciando.");
-            ApplyLightingSettings(request ?? throw new ArgumentException("Configuración vacía."), save: true);
+            ApplyLightingSettings(request ?? throw new ArgumentException("Configuración vacía."), save: true, LightingChange.User);
             return Task.FromResult(engine.GetState());
+        });
+
+        Route<object, SaveToHardwareResponse>(Methods.SaveLightingToHardware, async (_, ct) =>
+        {
+            var engine = _lightingEngine ?? throw new InvalidOperationException("La iluminación todavía se está iniciando.");
+            if (!engine.Connected)
+                throw new InvalidOperationException("No hay conexión con OpenRGB: no se puede guardar en la placa.");
+
+            try
+            {
+                var results = await engine.SaveToHardwareNowAsync().WaitAsync(TimeSpan.FromSeconds(30), ct).ConfigureAwait(false);
+                return new SaveToHardwareResponse(results);
+            }
+            catch (TimeoutException)
+            {
+                throw new InvalidOperationException("Los dispositivos han tardado demasiado en guardar. Inténtalo otra vez.");
+            }
         });
 
         Route<ResizeZoneRequest, LightingStateDto>(Methods.ResizeZone, async (request, _) =>
@@ -73,14 +98,34 @@ public sealed partial class CefiroRuntime
                 Publish(Events.Lighting, frame);
         };
         engine.ZoneResized += OnZoneResized;
+        engine.HardwareSaved += OnHardwareSaved;
         _lightingEngine = engine;
 
+        // Primero lo que ya hay guardado en los dispositivos; después la configuración (que no lo pisará al arrancar).
+        var hardware = _store.Load(HardwareLightingFile, () => new HardwareLightingStore());
+        engine.SetPersistedSettings(hardware.Settings, hardware.Results);
+
         var stored = _store.Load<LightingSettingsDto?>(LightingSettingsFile, () => null);
-        ApplyLightingSettings(stored, save: stored is null);
+        ApplyLightingSettings(stored, save: stored is null, LightingChange.Startup);
         engine.Start();
     }
 
-    private LightingSettingsDto ApplyLightingSettings(LightingSettingsDto? input, bool save)
+    private void OnHardwareSaved(LightingSettingsDto settings, IReadOnlyList<HardwareSaveResultDto> results)
+    {
+        try
+        {
+            _store.Save(HardwareLightingFile, new HardwareLightingStore { Settings = settings, Results = results });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "No se pudo recordar lo guardado en la memoria de los dispositivos");
+        }
+
+        if (HasListeners() && _lightingEngine is { } engine)
+            Publish(Events.LightingState, engine.GetState());
+    }
+
+    private LightingSettingsDto ApplyLightingSettings(LightingSettingsDto? input, bool save, LightingChange change)
     {
         var temperatures = _sensors
             .Where(s => s.Kind == SensorKind.Temperature)
@@ -98,7 +143,7 @@ public sealed partial class CefiroRuntime
         }
 
         var validated = LightingValidator.Validate(input, temperatures);
-        _lightingEngine?.Configure(validated);
+        _lightingEngine?.Configure(validated, change);
 
         if (save)
         {
@@ -125,7 +170,7 @@ public sealed partial class CefiroRuntime
             .Where(z => !(z.DeviceKey == size.DeviceKey && z.ZoneIndex == size.ZoneIndex))
             .Append(size)
             .ToList();
-        ApplyLightingSettings(current with { ZoneSizes = sizes }, save: true);
+        ApplyLightingSettings(current with { ZoneSizes = sizes }, save: true, LightingChange.Temporary);
     }
 
     private async Task StopLightingAsync()

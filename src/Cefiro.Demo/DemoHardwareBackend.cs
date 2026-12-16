@@ -34,7 +34,9 @@ public sealed class DemoHardwareBackend : IHardwareBackend
     public IReadOnlyList<IFanOutput> FanOutputs => _fans;
 
     public BackendInfoDto Info { get; } = new("Simulador (modo demo)", true, true, Board, "Nuvoton NCT6687D (simulado)", Cpu, Gpu,
-        ["Modo demo: los datos son simulados y no se toca el hardware."]);
+        ["Modo demo: los datos son simulados y no se toca el hardware."],
+        OperatingSystem.IsWindows() ? "Windows" : "Linux",
+        OperatingSystem.IsWindows() ? "PawnIO" : "nct6687");
 
     public void Open()
     {

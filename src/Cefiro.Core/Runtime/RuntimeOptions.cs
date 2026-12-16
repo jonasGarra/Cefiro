@@ -2,9 +2,8 @@ namespace Cefiro.Core.Runtime;
 
 public sealed class RuntimeOptions
 {
-    /// <summary>Carpeta de configuración y datos (por defecto %ProgramData%\Cefiro).</summary>
-    public string DataDirectory { get; init; } =
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Cefiro");
+    /// <summary>Carpeta de configuración y datos (por defecto %ProgramData%\Cefiro en Windows y /var/lib/cefiro en Linux).</summary>
+    public string DataDirectory { get; init; } = Platform.CefiroPaths.ServiceDataDirectory(demo: false);
 
     public bool DemoMode { get; init; }
 
@@ -21,7 +20,7 @@ public sealed class RuntimeOptions
     public TimeSpan ProgramScanInterval { get; init; } = TimeSpan.FromSeconds(3);
 
     /// <summary>
-    /// Programas abiertos ("nombre.exe" en minúsculas). Por defecto los procesos reales;
+    /// Programas abiertos ("nombre.exe" en minúsculas, también en Linux). Por defecto los procesos reales;
     /// las pruebas lo sustituyen.
     /// </summary>
     public Func<IReadOnlySet<string>>? RunningPrograms { get; init; }

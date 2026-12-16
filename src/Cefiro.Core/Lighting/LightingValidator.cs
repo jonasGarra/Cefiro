@@ -49,6 +49,7 @@ public static class LightingValidator
                 .Select(g => g.Last())
                 .ToList(),
             Fps = Math.Clamp(input.Fps, 5, 60),
+            SaveToHardware = input.SaveToHardware,
         };
     }
 

@@ -94,3 +94,47 @@ Todo con el cliente propio del SDK (protocolo 6) contra el servicio de OpenRGB 1
 **MSI Center · Mystic Light** (su proceso LEDKeeper2) sigue arrancando con Windows. Ahora mismo no ha interferido,
 pero puede volver a poner sus colores tras reiniciar o suspender. Desinstala el módulo Mystic Light en
 MSI Center (Características → Mystic Light → Desinstalar). Céfiro te avisará mientras siga activo.
+
+## Linux: comprobado en tu PC (30-11-2026)
+
+CachyOS con el núcleo **7.3.0-5**, KDE Plasma (Wayland), driver de NVIDIA **615.78.08**, Secure Boot desactivado
+(el driver DKMS de la placa carga sin firmar). Céfiro instalado con `instalar.sh` como servicio de systemd (root),
+driver `nct6687d-dkms-git` r267 y OpenRGB 1.1 como servicio.
+
+| Componente | Leer | Controlar | Cómo | Resultado |
+|---|---|---|---|---|
+| **CPU Ryzen 7 7700X** | ✅ Tctl/Tdie y CCD1 (igual que `sensors`), uso de los 16 hilos, frecuencia de los 8 núcleos, **consumo 37–39 W en reposo** | — | k10temp, `/proc/stat`, cpufreq, RAPL | ✅ |
+| **GPU RTX 5070** | ✅ temperatura (igual que `nvidia-smi`), uso, relojes, consumo, VRAM, RPM de los 2 ventiladores | ✅ **probado**: GPU 1 al 40 % → 1099 RPM (`nvidia-smi`: 43 %) y vuelta al modo automático (0 RPM) | NVML | ✅ |
+| **RAM DDR5 ×2** | ✅ uso y temperatura de las ranuras 2 y 4 | — | `/proc/meminfo`, spd5118 (0x51 y 0x53) | ✅ |
+| **Placa NCT6687D** | ✅ CPU, placa, VRM, chipset, zócalo, PCIe x1, voltajes y RPM de los 8 conectores (80 sensores en total) | ✅ **probado** en SYS_FAN4: 35 % → 754 RPM, 70 % → 1501 RPM (en Windows, 1494) y vuelta a la curva de la BIOS (40 %, 862 RPM) | driver nct6687 | ✅ |
+| Watchdog del nct6687 | — | ✅ armado a 15 s mientras Céfiro controla SYS_FAN4, desarmado (0) al devolverlo a la BIOS | `fan_control_watchdog` | ✅ |
+| Bomba y radiador | ✅ bomba detectada en CPU_FAN1 por sus RPM (2330 RPM con un 44 %), radiador en PUMP_FAN1 (968 RPM) | ✅ con los mínimos de 60 % y 30 % | igual que en Windows | ✅ |
+| **Luces** (Mystic Light por `/dev/hidraw6`, RAM por `/dev/i2c-6`) | — | ✅ placa (JRGB1/2, JRAINBOW1/2 a 8 LEDs, 22 modos propios) y las 2 RAM (0x19 y 0x1B) | OpenRGB 1.1, protocolo 6, solo en 127.0.0.1 | ✅ |
+| **Guardar en la placa** | — | ✅ placa: modo «Static» guardado en su memoria con SAVEMODE · RAM: modo «Custom» (guardado automático) | OpenRGB 1.1 | ✅ guardado; falta verlo al reiniciar (BIOS) y en Windows |
+
+- La X670E GAMING PLUS WIFI (MS-7E16) usa la tabla de registros normal del nct6687 (no `msi_alt1`): no hace falta
+  ningún parámetro del módulo.
+- `fan_control_watchdog` del nct6687: Céfiro lo renueva cada segundo mientras controla algún conector y lo desarma al
+  devolverlos; si el servicio muere, el driver devuelve los ventiladores a la BIOS en 15 s.
+- Socket de la interfaz: `/run/cefiro/cefiro.sock` (o `$XDG_RUNTIME_DIR/cefiro/cefiro.sock` sin root), permisos 0666 y
+  control por `SO_PEERCRED`: root, grupo `cefiro` o sesión local.
+- Consumo medido con todo en marcha (60 s): servicio **0,065 %** de la CPU y ~110 MB (48 MB privada); OpenRGB **0,022 %**
+  y ~28 MB.
+- Fallo encontrado al instalar y ya corregido: systemd arranca los servicios en `/` y el host de .NET vigilaba desde ahí
+  todo el disco (`/proc` y `/sys` incluidos) con inotify, con un 40 % de un núcleo y más de 5 GB de memoria del núcleo.
+  Ahora el servicio usa `/opt/cefiro` sin vigilar nada, y la unidad lleva `WorkingDirectory=/opt/cefiro` y `MemoryMax=1G`.
+
+### Guardar en la placa: qué admite cada dispositivo (OpenRGB 1.1)
+
+Comprobado en el código de OpenRGB 1.1 (`MSIMotherboard185Controller`, `CorsairDRAMController` y `NetworkServer`):
+
+| Dispositivo | Modos de hardware | Cómo guarda |
+|---|---|---|
+| Placa MSI (Mystic Light de 185 bytes: JRGB1/2, JRAINBOW1/2) | Static, Breathing, Flashing, Meteor, Color shift, Color wave, Marquee, Rainbow wave, Fire… (22) | **Manual**: la orden SAVEMODE manda el paquete con el byte de guardar y el firmware lo escribe en su flash |
+| RAM Corsair Vengeance RGB DDR5 | Custom (color por LED), Color Shift, Color Pulse, Rainbow Wave, Color Wave, Rain, Marquee, Rainbow, Sequential | **Automático**: el módulo guarda cada cambio de modo |
+| Modo «Direct» (efectos animados por Céfiro) | — | no se puede guardar: es lo que se envía en directo |
+
+El servidor de OpenRGB aplica el modo y los colores en un hilo del dispositivo, pero SAVEMODE guarda al momento lo que
+tenga el controlador. Por eso Céfiro espera la confirmación del servidor (una petición de datos del dispositivo hace de
+barrera) y deja 0,6 s para que el hilo escriba en el hardware antes de pedir que se guarde.
+

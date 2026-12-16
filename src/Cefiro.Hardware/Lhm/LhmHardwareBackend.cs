@@ -18,6 +18,9 @@ public sealed class LhmHardwareBackend : IHardwareBackend
     private readonly List<IHardware> _fastHardware = [];
     private readonly List<IHardware> _slowHardware = [];
     private readonly List<ISensor> _sensors = [];
+
+    /// <summary>Factor por sensor: LHM da los datos (RAM usada/libre) en GB y Céfiro los maneja en bytes, como el modo demo.</summary>
+    private readonly List<float> _scales = [];
     private readonly List<SensorDescriptor> _descriptors = [];
     private readonly List<LhmFanOutput> _fanOutputs = [];
     private Computer? _computer;
@@ -96,6 +99,7 @@ public sealed class LhmHardwareBackend : IHardwareBackend
 
                 var kind = SensorNaming.Kind(sensor.SensorType)!.Value;
                 _sensors.Add(sensor);
+                _scales.Add(sensor.SensorType == SensorType.Data ? 1_073_741_824f : 1f);
                 _descriptors.Add(new SensorDescriptor(
                     sensor.Identifier.ToString(),
                     SensorNaming.Translate(hw, sensor),
@@ -152,7 +156,9 @@ public sealed class LhmHardwareBackend : IHardwareBackend
             superIo?.Name,
             all.FirstOrDefault(h => h.HardwareType == HardwareType.Cpu)?.Name,
             gpu?.Name,
-            warnings);
+            warnings,
+            "Windows",
+            "PawnIO");
 
         foreach (var w in warnings)
             _logger.LogWarning("{Warning}", w);
@@ -187,7 +193,7 @@ public sealed class LhmHardwareBackend : IHardwareBackend
         for (var i = 0; i < count; i++)
         {
             var v = _sensors[i].Value;
-            destination[i] = v is { } f && float.IsFinite(f) ? f : null;
+            destination[i] = v is { } f && float.IsFinite(f) ? f * _scales[i] : null;
         }
     }
 
